@@ -12,10 +12,11 @@ export class SprintCourse {
   readonly length: number;
   readonly obstacles: readonly number[];
 
-  constructor(detour = false) {
+  constructor(detour = false, chaos = false) {
     this.detour = detour;
     this.length = detour ? 4550 : courseLength;
-    this.obstacles = detour ? detourObstacles : obstacles;
+    this.obstacles = chaos ? [470, 880, 1290, 1700, 2110, 2520, 2930, 3340, 3750, ...(detour ? [4160] : [])]
+      : detour ? detourObstacles : obstacles;
   }
 
   jump(): boolean {

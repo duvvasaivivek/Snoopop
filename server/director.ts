@@ -56,8 +56,8 @@ function compatibleProvider(env: Env): Provider | undefined {
         max_completion_tokens: 32,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'Pick the most engaging fair event for College Rush based on prep. Return only JSON {"pick":number} using a listed number.' },
-          { role: 'user', content: `Prepared: ${input.preparation.join(',') || 'none'}.\n${choices.map((choice, index) => `${index + 1} ${choice.summary}`).join('\n')}` },
+          { role: 'system', content: 'Pick the most engaging fair morning event based on prep and mode. Return only JSON {"pick":number} using a listed number.' },
+          { role: 'user', content: `${input.mode}/${input.difficulty}. Prepared: ${input.preparation.join(',') || 'none'}.\n${choices.map((choice, index) => `${index + 1} ${choice.summary}`).join('\n')}` },
         ],
       }),
     });

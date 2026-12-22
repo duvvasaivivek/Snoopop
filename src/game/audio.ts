@@ -1,4 +1,5 @@
 import { attachScore, detachScore, musicEnabled, toggleMusic } from './score';
+import { readVolume, writeVolume } from './volume';
 
 type Tone = [offset: number, duration: number, frequency: number, level: number, wave: OscillatorType, endFrequency?: number];
 type Noise = [offset: number, duration: number, frequency: number, level: number];
@@ -43,6 +44,12 @@ const muteKey = 'snoopop.sfx-muted';
 const masterLevel = 0.68;
 const silence = 0.0001;
 let enabled = readEnabled();
+let volume = readVolume('snoopop.sfx-volume.v1');
+export const soundVolume = () => volume;
+export function setSoundVolume(value: number): void {
+  volume = writeVolume('snoopop.sfx-volume.v1', value);
+  if (context && master) master.gain.setTargetAtTime(enabled ? masterLevel * volume : 0, context.currentTime, 0.02);
+}
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
 let noiseBuffer: AudioBuffer | undefined;
@@ -65,7 +72,7 @@ function unlock(): void {
       return;
     }
     master = context.createGain();
-    master.gain.value = enabled ? masterLevel : 0;
+    master.gain.value = enabled ? masterLevel * volume : 0;
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -14;
     limiter.ratio.value = 4;
@@ -104,7 +111,7 @@ export function toggleSound(): boolean {
   enabled = !enabled;
   if (enabled) unlock();
   if (context && master) {
-    master.gain.setTargetAtTime(enabled ? masterLevel : 0, context.currentTime, 0.012);
+    master.gain.setTargetAtTime(enabled ? masterLevel * volume : 0, context.currentTime, 0.012);
   }
   try {
     localStorage.setItem(muteKey, String(!enabled));

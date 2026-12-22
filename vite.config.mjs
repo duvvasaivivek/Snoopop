@@ -5,6 +5,15 @@ import { createDirectorHandler } from './server/director.ts';
 export default defineConfig(({ mode }) => {
   const handler = createDirectorHandler({ ...loadEnv(mode, process.cwd(), 'SNOOPOP_AI_'), ...process.env });
   return {
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/phaser/')) return 'phaser';
+          },
+        },
+      },
+    },
     plugins: [{
       name: 'snoopop-director',
       configureServer(server) {

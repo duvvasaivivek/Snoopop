@@ -1,4 +1,5 @@
 import type { Preparation, PrepTask } from './preparation.ts';
+import { validOptions, type GameOptions } from './modes.ts';
 
 export const placements = ['usual', 'notebook-kitchen', 'notebook-entrance', 'id-entrance', 'id-kitchen'] as const;
 export const disruptions = ['none', 'laundry', 'toaster-jam', 'hall-spill', 'moved-stop'] as const;
@@ -11,9 +12,7 @@ export interface Scenario {
   placement: Placement;
   disruption: Disruption;
 }
-export interface ScenarioRequest {
-  mode: 'college-rush';
-  difficulty: 'standard';
+export interface ScenarioRequest extends GameOptions {
   preparation: Preparation;
 }
 export interface DirectedScenario {
@@ -41,8 +40,8 @@ export function allowedPlacements(preparation: Preparation): Placement[] {
 }
 
 export function parseScenarioRequest(value: unknown): ScenarioRequest | undefined {
-  if (!record(value, ['mode', 'difficulty', 'preparation']) || value.mode !== 'college-rush'
-    || value.difficulty !== 'standard' || !Array.isArray(value.preparation) || value.preparation.length > prepIds.length
+  if (!record(value, ['mode', 'difficulty', 'preparation']) || !validOptions(value)
+    || !Array.isArray(value.preparation) || value.preparation.length > prepIds.length
     || !value.preparation.every(task => member(prepIds, task))
     || new Set(value.preparation).size !== value.preparation.length) return;
   return { mode: value.mode, difficulty: value.difficulty, preparation: [...value.preparation].sort() };

@@ -1,6 +1,6 @@
 ﻿import Phaser from 'phaser';
 import { canStand, doorToward, hallSpill, house, inHallSpill, morningSpawn, movedGear, preparedKeys, scenarioSpots, type Door, type Point, type RoomId, type Spot } from '../core/house';
-import { essentialItems, formatClock, morningConfig, requiredItems, Run, startingEnergy, wakeMinute, type EssentialItem, type MorningStart } from '../core/run';
+import { essentialItems, formatClock, morningConfig, Run, startingEnergy, wakeMinute, type EssentialItem, type MorningStart } from '../core/run';
 import { playSound } from './audio';
 import { openActivity, type MiniGame } from './activities';
 import { SprintScene } from './sprint';
@@ -16,8 +16,9 @@ const inventoryLabels: Record<EssentialItem, string> = {
   backpack: 'Bag',
   notebook: 'Notebook',
   shoes: 'Shoes',
+  hallTicket: 'Ticket',
+  pens: 'Pens',
 };
-const taskOrder: EssentialItem[] = ['backpack', 'notebook', 'idCard', 'shoes'];
 
 type Direction = 'left' | 'right' | 'up' | 'down';
 type Target = Spot | { kind: 'door'; door: Door; at: Point; prompt: string }
@@ -73,10 +74,10 @@ export class MorningScene extends Phaser.Scene {
     super('morning');
   }
 
-  create({ preparation = [], snoozes = 0, director }: Partial<MorningStart> = {}): void {
+  create({ preparation = [], snoozes = 0, director, options }: Partial<MorningStart> = {}): void {
     setMusicTrack('morning');
     reveal(this);
-    this.run = new Run({ preparation, snoozes, director });
+    this.run = new Run({ preparation, snoozes, director, options });
     this.activity = undefined;
     this.paused = false;
     this.timerUrgent = false;
@@ -134,7 +135,7 @@ export class MorningScene extends Phaser.Scene {
     this.briefing = phaseBriefing(this, {
       title: 'Morning Rush',
       budget: `${formatClock(wakeMinute(this.run.snoozes))} · ${this.run.remainingMs / 1000} seconds to leave`,
-      description: 'Finish the gear checklist, then use the front door. Follow the gold marker to your next task.',
+      description: 'Brush your teeth and finish the gear checklist before leaving. Breakfast and water are optional. Follow the gold marker.',
       action: 'Start rush',
     }, () => {
       this.clearMovement();
@@ -254,7 +255,7 @@ export class MorningScene extends Phaser.Scene {
       if (result === 'done') {
         complete();
         playSound(kind === 'pack' ? 'pack' : 'task');
-        this.notice.show(message);
+        this.notice.show(message, undefined, true);
       } else if (result === 'missed') {
         playSound('blocked');
         this.notice.show('Try again', 'You can return to the activity.');
@@ -272,7 +273,7 @@ export class MorningScene extends Phaser.Scene {
     const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
     const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
     const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
-    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night', { retry: this.run.director }), 'secondary');
+    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night', { retry: this.run.director, options: this.run.options }), 'secondary');
     const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     const sound = soundButton(this, -56, 129);
     const music = soundButton(this, 56, 129, true);
@@ -282,13 +283,14 @@ export class MorningScene extends Phaser.Scene {
 
   private createInventory(): Phaser.GameObjects.Container {
     const hud = this.add.container(0, 0);
-    this.inventoryCells = requiredItems.map((item, index) => {
-      const width = 114;
-      const x = (index - (requiredItems.length - 1) / 2) * (width + 5);
+    this.inventoryCells = this.run.requiredItems.map((item, index) => {
+      const width = this.run.requiredItems.length > 4 ? 75 : 114;
+      const x = (index - (this.run.requiredItems.length - 1) / 2) * (width + 5);
       const background = panel(this, width, 40);
-      const icon = propArt(this, -42, 0, item).setScale(0.43);
-      const caption = label(this, -27, 0, inventoryLabels[item], 14, palette.cream, true).setOrigin(0, 0.5);
-      const state = label(this, 48, 0, '', 13, palette.muted, true);
+      const icon = propArt(this, -width / 2 + 15, 0, item).setScale(0.33);
+      const caption = label(this, -width / 2 + 29, 0, width < 100 && item === 'notebook' ? 'Book' : inventoryLabels[item],
+        width < 100 ? 11 : 14, palette.cream, true).setOrigin(0, 0.5);
+      const state = label(this, width / 2 - 9, 11, '', 11, palette.muted, true);
       const contents = this.add.container(0, 0, [icon, caption]);
       hud.add(this.add.container(x, 0, [background, contents, state]));
       return { item, contents, state };
@@ -323,6 +325,10 @@ export class MorningScene extends Phaser.Scene {
     const targets: Target[] = scenarioSpots(room, this.run.director.scenario).map(spot => spot.kind === 'activity' && spot.id === 'keys' && this.run.prepared('keys')
       ? { ...spot, ...preparedKeys }
       : spot);
+    if (this.run.options.mode === 'exam-panic') {
+      if (room === 'bedroom') targets.push({ kind: 'item', id: 'hallTicket', at: { x: 681, y: 154 }, prop: { x: 623, y: 146 }, prompt: 'Take hall ticket' });
+      if (room === 'kitchen') targets.push({ kind: 'item', id: 'pens', at: { x: 585, y: 235 }, prop: { x: 585, y: 180 }, prompt: 'Take pens' });
+    }
     for (const door of layout.doors) {
       const prompt = door.to === 'outside' ? 'Leave the house' : `Go to ${house[door.to].name.toLowerCase()}`;
       targets.push({ kind: 'door', door, at: door.at, prompt });
@@ -505,7 +511,12 @@ export class MorningScene extends Phaser.Scene {
       case 'door': {
         const destination = target.door.to;
         if (destination === 'outside') {
-          this.run.startStreet();
+          if (!this.run.startStreet()) {
+            playSound('blocked');
+            this.notice.show('Before you leave', this.run.missingRequirements().slice(0, 2).join(' · '), true);
+            this.refreshObjective();
+            return;
+          }
           playSound('door');
           this.scene.start(SprintScene.KEY, { run: this.run, lastTick: this.lastTick });
           return;
@@ -533,20 +544,22 @@ export class MorningScene extends Phaser.Scene {
 
   private refreshObjective(): void {
     const scenario = this.run.director.scenario;
-    const tasks = taskOrder.filter(item => !this.run.itemReady(item)).map(item => {
+    const tasks = this.run.requiredItems.filter(item => !this.run.itemReady(item)).map(item => {
       const setup = this.run.blockingSetup(item);
-      let room: RoomId = setup === 'spareShoe' ? 'bathroom' : item === 'shoes' ? 'entrance' : 'bedroom';
+      let room: RoomId = setup === 'spareShoe' ? 'bathroom' : item === 'shoes' ? 'entrance' : item === 'pens' ? 'kitchen' : 'bedroom';
       const gear = movedGear(scenario);
       if (gear?.item === item && !this.run.has(item)) room = gear.room;
       return { item, setup, room };
     });
     const task = tasks.find(task => task.room === this.room) ?? tasks[0];
     const item = task?.item;
-    const destination = task?.room ?? 'entrance';
+    const brushing = !task && !this.run.completed('brush');
+    const destination = task?.room ?? (brushing ? 'bathroom' : 'entrance');
     const packing = item === 'notebook' && this.run.canPackNotebook();
     const pickup = scenarioSpots(destination, scenario).find(spot => task?.setup ? spot.kind === 'setup' && spot.id === task.setup
       : spot.kind === 'item' && spot.id === item);
-    const step = packing ? 'Pack the notebook' : pickup?.prompt ?? 'Head out the front door';
+    const step = brushing ? this.run.activityBlocker('brush') ? 'Move the laundry basket' : 'Brush your teeth'
+      : packing ? 'Pack the notebook' : pickup?.prompt ?? (item ? essentialItems[item] : 'Head out the front door');
     this.nextStep.setText(destination === this.room ? step : `${house[destination].name} · ${step}`);
 
     if (destination !== this.room) {
@@ -555,6 +568,8 @@ export class MorningScene extends Phaser.Scene {
     } else {
       this.priority = this.roomTargets.find(({ target }) => packing
         ? target.kind === 'pack'
+        : brushing ? this.run.activityBlocker('brush') ? target.kind === 'setup' && target.id === 'laundry'
+          : target.kind === 'activity' && target.id === 'brush'
         : task?.setup ? target.kind === 'setup' && target.id === task.setup
           : item ? target.kind === 'item' && target.id === item : target.kind === 'door' && target.door.to === 'outside');
     }
@@ -566,7 +581,7 @@ export class MorningScene extends Phaser.Scene {
     const seconds = Math.ceil(this.run.remainingMs / 1000);
     setMusicIntensity((55 - seconds) / 55);
     this.timer.setText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
-    const minute = morningConfig.departureMinute - Math.ceil(this.run.remainingMs / morningConfig.millisecondsPerMinute);
+    const minute = morningConfig.departureMinute - Math.ceil(this.run.remainingMs / this.run.minuteMs);
     this.gameClock.setText(formatClock(minute));
     this.energyFill.setScale(this.run.energy / startingEnergy(morningConfig.maxSnoozes), 1);
     if (!this.phoneWarning && seconds <= 30 && this.run.prepared('phone') && this.run.completed('phone')) {

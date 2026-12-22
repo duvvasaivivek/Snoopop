@@ -1,4 +1,5 @@
 import type { Preparation } from '../core/preparation.ts';
+import { defaultOptions, type GameOptions } from '../core/modes.ts';
 import { bundledScenario, proceduralScenario, validateScenario, type DirectedScenario } from '../core/scenario.ts';
 
 const cacheName = 'snoopop.director.v2';
@@ -19,13 +20,13 @@ function cacheEntries(): Array<{ key: string; time: number; scenario: unknown }>
   }
 }
 
-async function requestScenario(preparation: Preparation, key: string): Promise<DirectedScenario> {
+async function requestScenario(preparation: Preparation, key: string, options: GameOptions): Promise<DirectedScenario> {
   if (Date.now() >= cooldownUntil) {
     try {
       const response = await fetch('/api/morning-scenario', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'college-rush', difficulty: 'standard', preparation }),
+        body: JSON.stringify({ ...options, preparation }),
         signal: AbortSignal.timeout(2100),
       });
       if (response.status === 429) {
@@ -54,12 +55,12 @@ async function requestScenario(preparation: Preparation, key: string): Promise<D
   return local ? { scenario: local, source: 'procedural' } : { scenario: bundledScenario, source: 'bundled' };
 }
 
-export function directMorning(preparation: Preparation): Promise<DirectedScenario> {
+export function directMorning(preparation: Preparation, options: GameOptions = defaultOptions): Promise<DirectedScenario> {
   const ordered = [...preparation].sort();
-  const key = `college-rush:standard:${ordered.join(',')}`;
+  const key = `${options.mode}:${options.difficulty}:${ordered.join(',')}`;
   const existing = pending.get(key);
   if (existing) return existing;
-  const request = requestScenario(ordered, key).finally(() => pending.delete(key));
+  const request = requestScenario(ordered, key, options).finally(() => pending.delete(key));
   pending.set(key, request);
   return request;
 }

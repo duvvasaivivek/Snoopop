@@ -124,9 +124,37 @@ test('the two street routes and a dry path leave time after three snoozes', () =
     assert.ok(elapsed <= 25_000 && morningDuration(3) - elapsed >= 35_000);
   }
   const run = new Run({ preparation: [], snoozes: 3, director: { scenario: { ...bundledScenario, disruption: 'hall-spill' }, source: 'live' } });
+  run.completeSetup('clothes');
+  run.completeSetup('spareShoe');
+  for (const item of run.requiredItems) run.collect(item);
+  run.packNotebook();
+  run.complete('brush');
   run.startStreet();
   run.arrive();
   assert.equal(run.result().directorRecap, 'Took the dry route');
+});
+
+test('exit requires brushed teeth and each mode checklist; breakfast stays optional', () => {
+  for (const mode of ['college-rush', 'exam-panic', 'chaos']) {
+    for (const difficulty of ['relaxed', 'standard', 'challenging']) {
+      const run = new Run({ preparation: ['bag', 'clothes', 'shoes'], snoozes: 3, options: { mode, difficulty } });
+      assert.equal(run.startStreet(), false);
+      assert.ok(run.missingRequirements().includes('Brush teeth'));
+      run.complete('brush');
+      for (const item of run.requiredItems) run.collect(item);
+      assert.equal(run.completed('breakfast'), false);
+      assert.deepEqual(run.missingRequirements(), []);
+      assert.equal(run.startStreet(), true);
+      run.arrive();
+      assert.equal(run.result().outcome, 'ready');
+    }
+  }
+  const exam = new Run({ preparation: ['bag', 'clothes', 'shoes'], snoozes: 0, options: { mode: 'exam-panic', difficulty: 'standard' } });
+  exam.collect('idCard');
+  exam.collect('shoes');
+  exam.complete('brush');
+  assert.deepEqual(exam.missingRequirements(), ['Hall ticket', 'Pens']);
+  assert.equal(exam.startStreet(), false);
 });
 
 test('the provider gets a compact shortlist and only a legal integer choice is accepted', async mock => {

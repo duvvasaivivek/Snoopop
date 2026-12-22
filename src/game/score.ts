@@ -1,3 +1,4 @@
+import { readVolume, writeVolume } from './volume';
 type Track = 'night' | 'morning' | 'street';
 
 const arrangements = {
@@ -7,6 +8,12 @@ const arrangements = {
 };
 const preference = 'snoopop.music-muted';
 let enabled = readMusic();
+let volume = readVolume('snoopop.music-volume.v1');
+export const musicVolume = () => volume;
+export function setMusicVolume(value: number): void {
+  volume = writeVolume('snoopop.music-volume.v1', value);
+  syncLevel();
+}
 let track: Track | undefined;
 let paused = false;
 let intensity = 0;
@@ -72,7 +79,7 @@ export function setMusicPaused(value: boolean): void {
 
 function syncLevel(): void {
   if (!audio || !output) return;
-  output.gain.setTargetAtTime(enabled && !paused && !document.hidden && track ? 0.42 : 0, audio.currentTime, 0.06);
+  output.gain.setTargetAtTime(enabled && !paused && !document.hidden && track ? 0.42 * volume : 0, audio.currentTime, 0.06);
 }
 
 function schedule(): void {

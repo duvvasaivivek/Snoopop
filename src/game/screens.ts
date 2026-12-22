@@ -5,6 +5,8 @@ import { finishTime, personalBest, recordFinish } from './personalBest';
 import { button, characterArt, label, palette, panel, soundButton } from './visuals';
 import { fitLayout, motionAllowed, reveal } from './viewport';
 import { setMusicTrack } from './score';
+import { gameOptions, tutorialDone } from './preferences';
+import { modes } from '../core/modes';
 
 export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | 'dawn' = 'night') {
   const dawn = stage === 'dawn';
@@ -92,11 +94,17 @@ export class MenuScene extends Phaser.Scene {
     const illustration = bedroomVignette(this).view;
     const title = label(this, 0, 0, 'SNOOPOP', 76, palette.cream, true).setLetterSpacing(1);
     const tagline = label(this, 0, 0, 'Sleep. Snooze. Scramble.', 22, palette.amber);
-    const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('prologue'));
+    const start = () => this.scene.start(tutorialDone() ? 'prologue' : 'pages', tutorialDone() ? {} : { page: 'help', next: 'prologue' });
+    const play = button(this, 0, 0, 164, 'Play', start);
+    const options = gameOptions();
+    const mode = button(this, 0, 0, 204, modes[options.mode].name, () => this.scene.start('pages', { page: 'modes' }), 'secondary', 32);
+    const links = (['help', 'bests', 'settings'] as const).map((page, index) =>
+      button(this, 0, 0, 126, ['How to Play', 'Bests', 'Settings'][index],
+        () => this.scene.start('pages', { page }), 'secondary', 30));
     const sound = soundButton(this);
     const music = soundButton(this, 0, 0, true);
     const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
-    const best = personalBest();
+    const best = personalBest(options);
     const record = best === undefined ? undefined : label(this, 0, 0, `Personal best · ${finishTime(best)}`, 16, palette.mint, true);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
@@ -104,13 +112,22 @@ export class MenuScene extends Phaser.Scene {
       title.setPosition(center, titleY);
       tagline.setPosition(center, titleY + 61);
       illustration.setPosition(portrait ? width / 2 : 710, portrait ? 388 : height / 2);
-      play.setPosition(center, portrait ? 586 : 323);
-      hint.setPosition(center, portrait ? 638 : 382);
-      record?.setPosition(center, portrait ? 673 : 424);
+      play.setPosition(center, portrait ? 553 : 315);
+      mode.setPosition(center, portrait ? 600 : 364);
+      links.forEach((link, index) => link.setPosition(center + (index - 1) * 135, portrait ? 642 : 409));
+      hint.setPosition(center, portrait ? 685 : 457);
+      record?.setPosition(center, portrait ? 708 : 486);
       sound.setPosition(width - 70, height - 30);
       music.setPosition(width - 181, height - 30);
     });
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('prologue'));
+    const key = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (event.key === 'Enter') start();
+      const pages: Record<string, string> = { h: 'help', m: 'modes', b: 'bests', o: 'settings' };
+      if (pages[event.key.toLowerCase()]) this.scene.start('pages', { page: pages[event.key.toLowerCase()] });
+    };
+    this.input.keyboard?.on('keydown', key);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.keyboard?.off('keydown', key));
   }
 }
 
@@ -119,11 +136,11 @@ export class ResultsScene extends Phaser.Scene {
     super('results');
   }
 
-  create({ outcome, remainingMs, missing, looseNotebook, director, directorRecap }: RunResult): void {
+  create({ outcome, remainingMs, missing, looseNotebook, needsBrushing, options = gameOptions(), director, directorRecap }: RunResult): void {
     setMusicTrack();
     reveal(this);
     const success = outcome === 'ready';
-    const finish = recordFinish({ outcome, remainingMs });
+    const finish = recordFinish({ outcome, remainingMs, options });
     playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
@@ -134,7 +151,8 @@ export class ResultsScene extends Phaser.Scene {
     } else hero.pose('stumble', 0);
     const titles = { ready: 'Caught the Bus!', forgotten: 'Forgot Something!', late: 'Late Again!' };
     const title = label(this, 0, 0, titles[outcome], 49, success ? palette.mint : palette.amber, true);
-    const checklist = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);
+    const checklist: string[] = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);
+    if (needsBrushing) checklist.push('brush teeth');
     const details = {
       ready: finish ? finishTime(finish.tenths) : '',
       forgotten: `Still needed · ${checklist.join(', ')}`,
@@ -145,10 +163,11 @@ export class ResultsScene extends Phaser.Scene {
     const record = finish ? label(this, 0, 0, finish.isRecord ? 'New personal best!' : `Personal best · ${finishTime(finish.best)}`,
       16, finish.isRecord ? palette.mint : palette.muted, finish.isRecord) : undefined;
     const sources = { live: 'Live AI scenario', cached: 'Saved AI scenario', procedural: 'Local scenario', bundled: 'Bundled scenario' };
-    const source = label(this, 0, 0, [sources[director.source], directorRecap].filter(Boolean).join('  ·  '), 14, palette.muted);
-    const retryRound = () => this.scene.start('night', { retry: director });
+    const source = label(this, 0, 0, [sources[director.source], directorRecap].filter(Boolean).join('  ·  '), 13, palette.muted)
+      .setWordWrapWidth(440).setAlign('center');
+    const retryRound = () => this.scene.start('night', { retry: director, options });
     const retry = button(this, 0, 0, 144, 'Retry', retryRound);
-    const next = button(this, 0, 0, 144, 'Next Morning', () => this.scene.start('night'), 'secondary');
+    const next = button(this, 0, 0, 144, 'Next Morning', () => this.scene.start('night', { options }), 'secondary');
     const menu = button(this, 0, 0, 144, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     fitLayout(this, (width, height) => {
       const x = width / 2;

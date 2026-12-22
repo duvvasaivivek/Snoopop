@@ -285,6 +285,16 @@ export function propArt(scene: Phaser.Scene, x: number, y: number, prop: Essenti
   if (prop === 'notebook') return notebookArt(scene, x, y);
   const art = scene.add.graphics({ x, y });
   switch (prop) {
+    case 'hallTicket':
+      outlined(art, -22, -14, 44, 28, 0xffe8b8, 3);
+      art.lineStyle(2, 0x996b59).lineBetween(-15, -6, 14, -6).lineBetween(-15, 0, 7, 0);
+      art.fillStyle(0xb87860).fillRoundedRect(-15, 5, 12, 5, 1);
+      break;
+    case 'pens':
+      art.lineStyle(5, 0x476e85).lineBetween(-8, 12, -4, -12);
+      art.lineStyle(5, 0xb66561).lineBetween(5, 12, 9, -12);
+      art.lineStyle(2, 0xe8d6b6).lineBetween(-4, -12, -3, -17).lineBetween(9, -12, 10, -17);
+      break;
     case 'idCard':
       outlined(art, -20, -12, 40, 24, 0xf1d8a3, 4);
       art.fillStyle(0x6c9386).fillRoundedRect(-15, -8, 12, 16, 2);

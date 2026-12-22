@@ -31,11 +31,15 @@ export class SprintScene extends Phaser.Scene {
   constructor() { super(SprintScene.KEY); }
 
   create({ run, lastTick }: { run: Run; lastTick: number }): void {
+    if (run.missingRequirements().length) {
+      this.scene.start('morning', { options: run.options });
+      return;
+    }
     setMusicTrack('street');
     reveal(this);
     this.run = run;
     this.lastTick = lastTick;
-    this.course = new SprintCourse(run.director.scenario.disruption === 'moved-stop');
+    this.course = new SprintCourse(run.director.scenario.disruption === 'moved-stop', run.options.mode === 'chaos');
     this.paused = false;
     this.fast = false;
     this.sprintPointer = undefined;

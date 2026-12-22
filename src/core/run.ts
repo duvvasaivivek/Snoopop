@@ -1,5 +1,6 @@
 import type { Preparation, PrepTask } from './preparation';
 import { bundledScenario, validateScenario, type DirectedScenario } from './scenario.ts';
+import { defaultOptions, minuteDuration, type GameOptions } from './modes.ts';
 
 export const morningConfig = {
   startMinute: 7 * 60 + 30,
@@ -19,6 +20,7 @@ export interface MorningStart {
   preparation: Preparation;
   snoozes: number;
   director?: DirectedScenario;
+  options?: GameOptions;
 }
 
 export function formatClock(minute: number): string {
@@ -42,19 +44,23 @@ export const essentialItems = {
   backpack: 'Backpack',
   notebook: 'Notebook',
   shoes: 'Matching shoes',
+  hallTicket: 'Hall ticket',
+  pens: 'Pens',
 } as const;
 
 export type EssentialItem = keyof typeof essentialItems;
-export const requiredItems = Object.keys(essentialItems) as EssentialItem[];
+export const requiredItems: EssentialItem[] = ['idCard', 'backpack', 'notebook', 'shoes'];
 export type Activity = 'phone' | 'brush' | 'breakfast' | 'water' | 'keys';
 export type SetupTask = 'clothes' | 'spareShoe' | 'laundry' | 'toaster-jam' | 'hall-spill';
 const itemSetup: Partial<Record<EssentialItem, SetupTask>> = { idCard: 'clothes', shoes: 'spareShoe' };
 export type Outcome = 'ready' | 'forgotten' | 'late';
 
 export interface RunResult {
+  options: GameOptions;
   outcome: Outcome;
   remainingMs: number;
   missing: EssentialItem[];
+  needsBrushing: boolean;
   looseNotebook: boolean;
   activitiesCompleted: number;
   preparedCount: number;
@@ -64,6 +70,9 @@ export interface RunResult {
 }
 
 export class Run {
+  readonly options: GameOptions;
+  readonly requiredItems: EssentialItem[];
+  readonly minuteMs: number;
   remainingMs: number;
   energy: number;
   outcome: Outcome | undefined;
@@ -77,12 +86,15 @@ export class Run {
   private crossedSpill = false;
   private startedStreet = false;
 
-  constructor({ preparation, snoozes, director }: MorningStart = { preparation: [], snoozes: 0 }) {
+  constructor({ preparation, snoozes, director, options = defaultOptions }: MorningStart = { preparation: [], snoozes: 0 }) {
+    this.options = { ...options };
+    this.requiredItems = options.mode === 'exam-panic' ? [...requiredItems, 'hallTicket', 'pens'] : [...requiredItems];
+    this.minuteMs = minuteDuration(options);
     this.preparation = new Set(preparation);
     const scenario = validateScenario(director?.scenario, preparation);
     this.director = scenario && director ? { scenario, source: director.source } : { scenario: bundledScenario, source: 'bundled' };
     this.snoozes = Math.max(0, Math.min(morningConfig.maxSnoozes, Math.trunc(snoozes)));
-    this.remainingMs = morningDuration(this.snoozes);
+    this.remainingMs = (morningConfig.departureMinute - wakeMinute(this.snoozes)) * this.minuteMs;
     this.energy = startingEnergy(this.snoozes);
     if (this.prepared('bag')) {
       this.items.add('backpack').add('notebook');
@@ -109,8 +121,16 @@ export class Run {
     this.crossedSpill = true;
   }
 
-  startStreet(): void {
+  missingRequirements(): string[] {
+    return [...this.requiredItems.filter(item => !this.itemReady(item)).map(item =>
+      item === 'notebook' && this.has(item) ? 'Pack notebook' : essentialItems[item]),
+    ...(!this.completed('brush') ? ['Brush teeth'] : [])];
+  }
+
+  startStreet(): boolean {
+    if (this.outcome || this.missingRequirements().length) return false;
     this.startedStreet = true;
+    return true;
   }
 
   private directorRecap(): string | undefined {
@@ -186,15 +206,17 @@ export class Run {
   }
 
   arrive(): void {
-    if (!this.outcome) this.outcome = requiredItems.every(item => this.itemReady(item)) ? 'ready' : 'forgotten';
+    if (!this.outcome) this.outcome = this.missingRequirements().length === 0 ? 'ready' : 'forgotten';
   }
 
   result(): RunResult | undefined {
     if (!this.outcome) return;
     return {
       outcome: this.outcome,
+      options: this.options,
       remainingMs: this.remainingMs,
-      missing: requiredItems.filter(item => !this.itemReady(item)),
+      missing: this.requiredItems.filter(item => !this.itemReady(item)),
+      needsBrushing: !this.completed('brush'),
       looseNotebook: this.has('notebook') && !this.notebookPacked,
       activitiesCompleted: this.activities.size,
       preparedCount: this.preparation.size,
