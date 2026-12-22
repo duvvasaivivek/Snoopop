@@ -1,19 +1,30 @@
 import Phaser from 'phaser';
 import { MorningScene } from './game/morning';
 import { MenuScene, ResultsScene } from './game/screens';
-import { HEIGHT, WIDTH } from './game/visuals';
+import { LANDSCAPE, PORTRAIT, RENDER_SCALE } from './game/viewport';
 import './style.css';
 
-new Phaser.Game({
-  type: Phaser.AUTO,
+const orientation = matchMedia('(max-aspect-ratio: 1/1)');
+const stage = orientation.matches ? PORTRAIT : LANDSCAPE;
+
+const game = new Phaser.Game({
+  type: Phaser.CANVAS,
   parent: 'game',
   backgroundColor: '#17252e',
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.NO_CENTER,
-    width: WIDTH,
-    height: HEIGHT,
+    width: stage.width * RENDER_SCALE,
+    height: stage.height * RENDER_SCALE,
   },
   input: { activePointers: 3 },
   scene: [MenuScene, MorningScene, ResultsScene],
 });
+
+const resize = () => {
+  const stage = orientation.matches ? PORTRAIT : LANDSCAPE;
+  game.scale.setGameSize(stage.width * RENDER_SCALE, stage.height * RENDER_SCALE);
+};
+
+orientation.addEventListener('change', resize);
+game.events.once(Phaser.Core.Events.DESTROY, () => orientation.removeEventListener('change', resize));

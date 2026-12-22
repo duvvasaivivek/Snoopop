@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Run, sliceConfig } from '../core/run';
-import { bedroomArt, button, characterArt, HEIGHT, label, notebookArt, palette, WIDTH } from './visuals';
+import { bedroomArt, button, characterArt, label, notebookArt, palette, panel, ROOM_HEIGHT, ROOM_WIDTH } from './visuals';
+import { fitLayout } from './viewport';
 
 const room = {
   left: 48,
@@ -17,6 +18,8 @@ export class MorningScene extends Phaser.Scene {
   private run!: Run;
   private character!: Phaser.GameObjects.Container;
   private notebook!: Phaser.GameObjects.Graphics;
+  private notebookCue!: Phaser.GameObjects.Graphics;
+  private doorCue!: Phaser.GameObjects.Graphics;
   private timer!: Phaser.GameObjects.Text;
   private prompt!: Phaser.GameObjects.Text;
   private objective!: Phaser.GameObjects.Text;
@@ -25,6 +28,7 @@ export class MorningScene extends Phaser.Scene {
   private readonly movementPointers = new Map<number, Direction>();
   private paused = false;
   private touchControls = false;
+  private timerUrgent = false;
   private lastTick = 0;
 
   constructor() {
@@ -34,37 +38,63 @@ export class MorningScene extends Phaser.Scene {
   create(): void {
     this.run = new Run();
     this.paused = false;
+    this.timerUrgent = false;
     this.touchControls = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
-    bedroomArt(this);
+    const roomArt = bedroomArt(this);
     this.notebook = notebookArt(this, room.notebook, 304);
+    this.notebookCue = this.drawTargetCue(room.notebook, 274, palette.amber);
+    this.doorCue = this.drawTargetCue(room.door, 145, palette.mint).setVisible(false);
     this.character = characterArt(this, room.start, room.floor);
-    this.add.rectangle(0, 0, WIDTH, 80, palette.navy).setOrigin(0);
-    this.timer = label(this, 30, 40, '', 30, palette.cream, true).setOrigin(0, 0.5);
-    this.objective = label(this, 468, 40, 'Pick up the notebook', 25, palette.cream, true);
-    button(this, 877, 40, 108, 'Pause', () => this.pause(), palette.cream);
+    const surround = panel(this, ROOM_WIDTH + 8, ROOM_HEIGHT + 8, 0x101c25, palette.line, 8)
+      .setPosition(ROOM_WIDTH / 2, ROOM_HEIGHT / 2);
+    const playfield = this.add.container(0, 0, [surround, roomArt, this.notebook, this.notebookCue, this.doorCue, this.character]);
+    const clockPlate = panel(this, 96, 40, palette.panel, palette.line, 10);
+    const clockIcon = this.add.graphics();
+    clockIcon.lineStyle(1.5, palette.amber).strokeCircle(0, 0, 6.5).lineBetween(0, -4, 0, 0).lineBetween(0, 0, 3, 2);
+    this.timer = label(this, 0, 0, '', 22, palette.cream, true);
+    const clock = this.add.container(0, 0, [clockPlate, clockIcon.setX(-29), this.timer.setX(9)]);
+    this.objective = label(this, 0, 0, '', 19, palette.cream, true);
+    const pause = button(this, 0, 0, 96, 'Pause', () => this.pause(), 'secondary', 40);
 
-    this.add.rectangle(0, 450, WIDTH, 90, palette.navy).setOrigin(0);
-    this.prompt = label(this, 480, 494, '', 23, palette.cream).setWordWrapWidth(this.touchControls ? 420 : 860);
-    if (this.touchControls) {
-      this.addDirectionButton(58, '‹', -1);
-      this.addDirectionButton(145, '›', 1);
-      button(this, 866, 495, 130, 'Interact', () => this.interact());
-    }
+    this.prompt = label(this, 0, 0, '', this.touchControls ? 18 : 16, palette.muted);
+    const left = this.touchControls ? this.addDirectionButton('‹', -1) : undefined;
+    const right = this.touchControls ? this.addDirectionButton('›', 1) : undefined;
+    const interact = this.touchControls ? button(this, 0, 0, 114, 'Interact', () => this.interact(), 'primary', 44) : undefined;
 
-    const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, palette.navy, 0.88).setOrigin(0).setInteractive();
-    const heading = label(this, 480, 156, 'Paused', 66, palette.cream, true);
-    const resume = button(this, 480, 253, 198, 'Resume', () => this.resume());
-    const restart = button(this, 480, 325, 198, 'Restart', () => this.scene.restart(), palette.cream);
-    const menu = button(this, 480, 397, 198, 'Main Menu', () => this.scene.start('menu'), palette.cream);
-    this.pauseOverlay = this.add.container(0, 0, [shade, heading, resume, restart, menu]).setVisible(false);
+    const shade = this.add.rectangle(0, 0, 1, 1, 0x101b24, 0.72).setOrigin(0).setInteractive();
+    const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
+    const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
+    const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
+    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.restart(), 'secondary');
+    const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
+    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu]);
+    this.pauseOverlay = this.add.container(0, 0, [shade, card]).setVisible(false);
+
+    fitLayout(this, (width, height, portrait) => {
+      const margin = portrait ? 20 : 24;
+      const scale = (width - margin * 2) / ROOM_WIDTH;
+      const fieldY = portrait ? 236 : 64;
+      const fieldBottom = fieldY + ROOM_HEIGHT * scale;
+      playfield.setPosition(margin, fieldY).setScale(scale);
+      clock.setPosition(margin + 48, portrait ? 140 : 30);
+      pause.setPosition(width - margin - 48, portrait ? 140 : 30);
+      this.objective.setPosition(width / 2, portrait ? 195 : 30);
+      this.prompt.setPosition(width / 2, portrait ? fieldBottom + 41 : height - 26);
+      const controlsY = portrait ? fieldBottom + 101 : height - 26;
+      left?.setPosition(margin + 30, controlsY);
+      right?.setPosition(margin + 98, controlsY);
+      interact?.setPosition(width - margin - 57, controlsY);
+      shade.setSize(width, height).input?.hitArea.setSize(width, height);
+      card.setPosition(width / 2, height / 2);
+    });
 
     this.bindInput();
     this.updateHud();
     this.lastTick = performance.now();
   }
 
-  update(_time: number, delta: number): void {
+  update(time: number, delta: number): void {
     if (this.paused || this.run.outcome) return;
     this.tick();
     if (this.finishIfOver()) return;
@@ -79,6 +109,7 @@ export class MorningScene extends Phaser.Scene {
       this.character.x = Phaser.Math.Clamp(this.character.x + distance, room.left, room.right);
       this.character.scaleX = direction;
     }
+    this.character.y = room.floor - (direction ? Math.abs(Math.sin(time / 62)) * 4 : 0);
     this.updateHud();
   }
 
@@ -118,11 +149,19 @@ export class MorningScene extends Phaser.Scene {
     });
   }
 
-  private addDirectionButton(x: number, caption: string, direction: Direction): void {
-    const control = button(this, x, 495, 73, caption, () => {}, palette.cream);
+  private addDirectionButton(caption: string, direction: Direction): Phaser.GameObjects.Container {
+    const control = button(this, 0, 0, 60, caption, undefined, 'secondary', 44);
     control.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!this.paused) this.movementPointers.set(pointer.id, direction);
     });
+    return control;
+  }
+
+  private drawTargetCue(x: number, y: number, fill: number): Phaser.GameObjects.Graphics {
+    const art = this.add.graphics({ x, y });
+    art.fillStyle(palette.navy, 0.82).fillCircle(0, 0, 10);
+    art.fillStyle(fill).fillTriangle(-4, -2, 4, -2, 0, 4);
+    return art;
   }
 
   private target(): 'notebook' | 'door' | undefined {
@@ -140,6 +179,8 @@ export class MorningScene extends Phaser.Scene {
     if (target === 'notebook') {
       this.run.collectNotebook();
       this.notebook.setVisible(false);
+      this.notebookCue.setVisible(false);
+      this.doorCue.setVisible(true);
     }
     if (target === 'door') this.run.leave();
     if (!this.finishIfOver()) this.updateHud();
@@ -147,15 +188,17 @@ export class MorningScene extends Phaser.Scene {
 
   private updateHud(): void {
     this.timer.setText(`0:${String(Math.ceil(this.run.remainingMs / 1000)).padStart(2, '0')}`);
-    this.objective.setText(this.run.hasNotebook ? 'Notebook packed · Head to the door' : 'Pick up the notebook');
-    const action = this.touchControls ? 'Tap Interact' : 'E';
+    if (!this.timerUrgent && this.run.remainingMs <= 5000) {
+      this.timerUrgent = true;
+      this.timer.setColor('#f3be84');
+    }
+    this.objective.setText(this.run.hasNotebook ? 'Head to the door' : 'Find your notebook');
     const target = this.target();
 
-    if (target === 'notebook') this.prompt.setText(`${action} · Pick up notebook`);
-    else if (target === 'door' && this.run.hasNotebook) this.prompt.setText(`${action} · Leave`);
+    if (target === 'notebook') this.prompt.setText(this.touchControls ? 'Pick up notebook' : 'E  ·  Pick up notebook');
+    else if (target === 'door' && this.run.hasNotebook) this.prompt.setText(this.touchControls ? 'Open the door' : 'E  ·  Open the door');
     else if (target === 'door') this.prompt.setText('Find your notebook first.');
-    else if (this.touchControls) this.prompt.setText('Hold an arrow to move');
-    else this.prompt.setText('A / D or ← / → to move · E to interact');
+    else this.prompt.setText(this.touchControls ? '' : 'A / D or ← / →  ·  Move');
   }
 
   private pause(): void {
