@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { NightPrep, prepDurationMs, prepOrder, prepTasks, type Preparation, type PrepTask } from '../core/preparation';
 import { formatClock, morningConfig, morningDuration, startingEnergy, wakeMinute, type MorningStart } from '../core/run';
+import { playSound } from './audio';
 import { phaseBriefing } from './briefing';
 import { propArt } from './houseArt';
 import { eventNotice } from './notice';
@@ -165,10 +166,12 @@ export class NightScene extends Phaser.Scene {
     if (this.briefing.open || this.paused || this.away || this.ending || this.prep.has(task)) return;
     this.tick();
     if (!this.prep.prepare(task)) {
+      playSound('blocked');
       this.notice.show('Not enough time', 'Pick a quicker task or go to sleep.', true);
       return;
     }
     const { done, benefit } = prepTasks[task];
+    playSound(task === 'bag' ? 'pack' : 'prep');
     this.notice.show(done, benefit);
     this.refresh();
   }
@@ -183,6 +186,7 @@ export class NightScene extends Phaser.Scene {
   private sleep(): void {
     if (this.briefing.open || this.paused || this.away || this.ending) return;
     this.ending = true;
+    playSound('sleep');
     this.scene.start('alarm', { preparation: this.prep.finish() });
   }
 }
@@ -203,16 +207,24 @@ export class AlarmScene extends Phaser.Scene {
     const notice = eventNotice(this, 265);
     let count = 0;
     let waking = false;
+    let ringAfter = 0;
+    const alarm = this.time.addEvent({ delay: 1450, loop: true, callback: () => {
+      if (this.time.now >= ringAfter) playSound('alarm');
+    } });
 
     const wake = () => {
       if (waking) return;
       waking = true;
+      alarm.remove();
+      playSound('wake');
       const start: MorningStart = { preparation, snoozes: count };
       this.scene.start('morning', start);
     };
     const snooze = () => {
       if (count >= morningConfig.maxSnoozes || waking) return;
       count += 1;
+      ringAfter = this.time.now + 850;
+      playSound('snooze');
       art.react(count);
       updateReadout();
       notice.show(reactions[Math.min(count, reactions.length) - 1], `−${morningConfig.snoozeMinutes} in-game min · +${morningConfig.snoozeEnergy} energy`, true);
@@ -243,6 +255,7 @@ export class AlarmScene extends Phaser.Scene {
     this.input.keyboard?.once('keydown-ENTER', wake);
     this.input.keyboard?.on('keydown-SPACE', (event: KeyboardEvent) => { if (!event.repeat) snooze(); });
     updateReadout();
+    playSound('alarm');
     notice.show('The alarm is ringing', preparation.length ? `${preparation.length} night prep tasks ready` : 'No night prep completed');
   }
 }

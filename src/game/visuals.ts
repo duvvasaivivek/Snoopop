@@ -1,5 +1,6 @@
 ﻿import Phaser from 'phaser';
 import { RENDER_SCALE } from './viewport';
+import { playSound, soundEnabled, toggleSound } from './audio';
 
 export const palette = {
   navy: 0x17252e,
@@ -73,7 +74,18 @@ export function button(
   control.setInteractive({ useHandCursor: true });
   control.on('pointerover', () => hovered.setVisible(true));
   control.on('pointerout', () => hovered.setVisible(false));
-  if (action) control.on('pointerup', action);
+  if (action) control.on('pointerup', () => {
+    playSound('tap');
+    action();
+  });
+  return control;
+}
+
+export function soundButton(scene: Phaser.Scene, x = 0, y = 0): Phaser.GameObjects.Container {
+  const caption = (enabled: boolean) => enabled ? 'Sound On' : 'Sound Off';
+  const control = button(scene, x, y, 102, caption(soundEnabled()), () => {
+    (control.getAt(3) as Phaser.GameObjects.Text).setText(caption(toggleSound()));
+  }, 'secondary', 30);
   return control;
 }
 

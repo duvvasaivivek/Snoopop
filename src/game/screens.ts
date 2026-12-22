@@ -1,6 +1,7 @@
 ﻿import Phaser from 'phaser';
 import { essentialItems, type RunResult } from '../core/run';
-import { button, characterArt, label, palette, panel } from './visuals';
+import { playSound } from './audio';
+import { button, characterArt, label, palette, panel, soundButton } from './visuals';
 import { fitLayout } from './viewport';
 
 export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | 'dawn' = 'night') {
@@ -79,6 +80,7 @@ export class MenuScene extends Phaser.Scene {
     const title = label(this, 0, 0, 'SNOOPOP', 76, palette.cream, true).setLetterSpacing(1);
     const tagline = label(this, 0, 0, 'Sleep. Snooze. Scramble.', 22, palette.amber);
     const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('prologue'));
+    const sound = soundButton(this);
     const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
@@ -88,6 +90,7 @@ export class MenuScene extends Phaser.Scene {
       illustration.setPosition(portrait ? width / 2 : 710, portrait ? 388 : height / 2);
       play.setPosition(center, portrait ? 586 : 323);
       hint.setPosition(center, portrait ? 638 : 382);
+      sound.setPosition(width - 70, height - 30);
     });
     this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('prologue'));
   }
@@ -100,6 +103,7 @@ export class ResultsScene extends Phaser.Scene {
 
   create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes }: RunResult): void {
     const success = outcome === 'ready';
+    playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
     const titles = { ready: 'Out the Door!', forgotten: 'Forgot Something!', late: 'Late Again!' };

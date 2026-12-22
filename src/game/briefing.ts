@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playSound } from './audio';
 import { button, label, palette, panel } from './visuals';
 
 type BriefingCopy = {
@@ -21,6 +22,7 @@ export function phaseBriefing(scene: Phaser.Scene, copy: BriefingCopy, onStart: 
   function begin(): void {
     if (!overlay.visible) return;
     overlay.setVisible(false);
+    playSound('start');
     onStart();
   }
 

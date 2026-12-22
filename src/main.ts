@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { bindSoundPlayback } from './game/audio';
 import { AlarmScene, NightScene, PrologueScene } from './game/bedtime';
 import { MorningScene } from './game/morning';
 import { MenuScene, ResultsScene } from './game/screens';
@@ -29,3 +30,4 @@ const resize = () => {
 
 orientation.addEventListener('change', resize);
 game.events.once(Phaser.Core.Events.DESTROY, () => orientation.removeEventListener('change', resize));
+game.events.once(Phaser.Core.Events.DESTROY, bindSoundPlayback());

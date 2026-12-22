@@ -1,10 +1,11 @@
 ﻿import Phaser from 'phaser';
 import { canStand, doorToward, house, morningSpawn, preparedKeys, type Door, type Point, type RoomId, type Spot } from '../core/house';
 import { essentialItems, formatClock, morningConfig, requiredItems, Run, startingEnergy, wakeMinute, type EssentialItem, type MorningStart } from '../core/run';
+import { playSound } from './audio';
 import { phaseBriefing } from './briefing';
 import { doorArt, furnish, houseMap, prepareRooms, propArt, roomGround, ROOM_HEIGHT, ROOM_WIDTH } from './houseArt';
 import { eventNotice } from './notice';
-import { button, characterArt, label, palette, panel } from './visuals';
+import { button, characterArt, label, palette, panel, soundButton } from './visuals';
 import { fitLayout } from './viewport';
 
 const inventoryLabels: Record<EssentialItem, string> = {
@@ -59,6 +60,8 @@ export class MorningScene extends Phaser.Scene {
   private portrait = false;
   private readonly visitedRooms = new Set<RoomId>();
   private lastTick = 0;
+  private nextFootstep = 0;
+  private wasSprinting = false;
 
   constructor() {
     super('morning');
@@ -69,6 +72,8 @@ export class MorningScene extends Phaser.Scene {
     this.paused = false;
     this.timerUrgent = false;
     this.phoneWarning = false;
+    this.nextFootstep = 0;
+    this.wasSprinting = false;
     this.sprintPointer = undefined;
     this.visitedRooms.clear();
     this.visitedRooms.add('bedroom');
@@ -198,8 +203,14 @@ export class MorningScene extends Phaser.Scene {
       if (dx) this.avatar.scaleX = Math.sign(dx) * this.avatar.scaleY;
     }
     if (moving && sprinting) {
+      if (!this.wasSprinting) playSound('sprint');
       this.run.consumeEnergy(stepMs);
       if (this.run.energy === 0) this.notice.show('Sprint energy used up');
+    }
+    this.wasSprinting = moving && sprinting;
+    if (moving && time >= this.nextFootstep) {
+      playSound('step');
+      this.nextFootstep = time + (sprinting ? 145 : 240);
     }
     this.avatar.y = moving ? -Math.abs(Math.sin(time / 61)) * 3 : 0;
     this.updateHud();
@@ -218,7 +229,8 @@ export class MorningScene extends Phaser.Scene {
     const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
     const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night'), 'secondary');
     const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
-    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu]);
+    const sound = soundButton(this, 0, 129);
+    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu, sound]);
     return this.add.container(0, 0, [shade, card]).setVisible(false);
   }
 
@@ -350,18 +362,22 @@ export class MorningScene extends Phaser.Scene {
     switch (target.kind) {
       case 'item':
         this.run.collect(target.id);
+        playSound('pickup');
         this.notice.show(target.id === 'shoes' ? 'Matching shoes on' : `${essentialItems[target.id]} picked up`);
         break;
       case 'activity':
         this.run.complete(target.id);
+        playSound('task');
         this.notice.show(target.done, target.id === 'phone' && this.run.prepared('phone') ? 'Departure reminder enabled' : undefined);
         break;
       case 'setup':
         this.run.completeSetup(target.id);
+        playSound('task');
         this.notice.show(target.done, target.id === 'spareShoe' ? 'Your pair is ready at the entrance' : undefined);
         break;
       case 'pack':
         this.run.packNotebook();
+        playSound('pack');
         this.notice.show('Notebook packed');
         break;
       case 'door': {
@@ -371,6 +387,7 @@ export class MorningScene extends Phaser.Scene {
         } else {
           const entry = house[destination].doors.find(door => door.to === this.room);
           if (entry) {
+            playSound('door');
             this.showRoom(destination, entry.arrival);
             this.cameras.main.fadeFrom(140, 23, 37, 46, true);
             if (!this.visitedRooms.has(destination)) {
@@ -425,10 +442,12 @@ export class MorningScene extends Phaser.Scene {
     this.energyFill.setScale(this.run.energy / startingEnergy(morningConfig.maxSnoozes), 1);
     if (!this.phoneWarning && seconds <= 30 && this.run.prepared('phone') && this.run.completed('phone')) {
       this.phoneWarning = true;
+      playSound('pickup');
       this.notice.show('Ride reminder', `${seconds}s left to reach the front door`, true);
     }
     if (!this.timerUrgent && seconds <= 10) {
       this.timerUrgent = true;
+      playSound('warning');
       this.timer.setColor('#f3be84');
       this.notice.show('Almost out of time!', `The ride leaves at ${formatClock(morningConfig.departureMinute)}.`, true);
     }
