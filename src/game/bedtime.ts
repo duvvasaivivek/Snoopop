@@ -49,7 +49,12 @@ export class NightScene extends Phaser.Scene {
   private count!: Phaser.GameObjects.Text;
   private notice!: ReturnType<typeof eventNotice>;
   private briefing!: ReturnType<typeof phaseBriefing>;
-  private controls: Array<{ task: PrepTask; card: Phaser.GameObjects.Container; cost: Phaser.GameObjects.Text }> = [];
+  private controls: Array<{
+    task: PrepTask;
+    card: Phaser.GameObjects.Container;
+    cost: Phaser.GameObjects.Text;
+    progress: Phaser.GameObjects.Rectangle;
+  }> = [];
   private lastTick = 0;
   private paused = false;
   private away = false;
@@ -70,7 +75,7 @@ export class NightScene extends Phaser.Scene {
     this.away = false;
     const illustration = bedroomVignette(this, 'prep').view;
     const title = label(this, 0, 0, 'The Night Before', 38, palette.cream, true);
-    const hint = label(this, 0, 0, 'Spend a little time now to save it tomorrow.', 16, palette.muted);
+    const hint = label(this, 0, 0, 'Pick what to get ready first.', 16, palette.muted);
     this.timer = label(this, 0, 0, '', 22, palette.amber, true);
     const clock = this.add.container(0, 0, [panel(this, 82, 38), this.timer]);
     this.count = label(this, 0, 0, '', 15, palette.muted);
@@ -81,12 +86,13 @@ export class NightScene extends Phaser.Scene {
       const icon = propArt(this, -66, 0, prepProps[task]).setScale(0.62);
       const name = label(this, -45, -8, prepTasks[task].label, 15, palette.cream, true).setOrigin(0, 0.5);
       const cost = label(this, -45, 11, '', 12, palette.muted).setOrigin(0, 0.5);
-      const card = this.add.container(0, 0, [background, icon, name, cost]).setSize(184, 51).setInteractive({ useHandCursor: true });
+      const progress = this.add.rectangle(-78, 21, 156, 2, palette.mint).setOrigin(0, 0.5).setVisible(false);
+      const card = this.add.container(0, 0, [background, icon, name, cost, progress]).setSize(184, 51).setInteractive({ useHandCursor: true });
       card.on('pointerup', () => this.prepare(task));
       const key = label(this, 74, 0, String(index + 1), 12, palette.muted);
       if (!window.matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints === 0) card.add(key);
       else key.destroy();
-      return { task, card, cost };
+      return { task, card, cost, progress };
     });
     const toggle = () => {
       this.togglePause();
@@ -96,7 +102,7 @@ export class NightScene extends Phaser.Scene {
     this.briefing = phaseBriefing(this, {
       title: 'The Night Before',
       budget: `${prepDurationMs / 1000} seconds to prepare`,
-      description: 'Pick a few tasks to make the morning easier. Each task uses some of your prep time.',
+      description: 'Choose one task at a time. Tasks finish while the prep clock runs. You can go to sleep whenever you’re ready.',
       action: 'Start prep',
     }, () => { this.lastTick = performance.now(); });
 
@@ -159,36 +165,46 @@ export class NightScene extends Phaser.Scene {
 
   private tick(): void {
     const now = performance.now();
-    if (!this.briefing.open && !this.paused && !this.away && !this.ending) this.prep.advance(now - this.lastTick);
+    if (!this.briefing.open && !this.paused && !this.away && !this.ending) {
+      const task = this.prep.advance(now - this.lastTick);
+      if (task) {
+        const { done, benefit } = prepTasks[task];
+        playSound(task === 'bag' ? 'pack' : 'prep');
+        this.notice.show(done, benefit);
+      }
+    }
     this.lastTick = now;
   }
 
   private refresh(): void {
-    this.timer.setText(this.paused || this.away ? 'Paused' : `0:${String(Math.ceil(this.prep.remainingMs / 1000)).padStart(2, '0')}`);
+    const { active, remainingMs } = this.prep;
+    this.timer.setText(this.paused || this.away ? 'Paused' : `${(Math.floor(remainingMs / 100) / 10).toFixed(1)}s`);
     this.count.setText(`${this.prep.count} of ${prepOrder.length} ready`);
-    for (const { task, card, cost } of this.controls) {
+    for (const { task, card, cost, progress } of this.controls) {
       const done = this.prep.has(task);
-      cost.setText(done ? 'Ready ✓' : `${prepTasks[task].costMs / 1000}s`);
-      card.setAlpha(this.paused || this.away || (!done && this.prep.remainingMs < prepTasks[task].costMs) ? 0.48 : 1);
+      const working = active?.task === task;
+      cost.setText(working ? `Working… ${Math.ceil(active.remainingMs / 1000)}s` : done ? 'Ready ✓' : `${prepTasks[task].costMs / 1000}s`);
+      progress.setVisible(working);
+      if (working) progress.setScale(1 - active.remainingMs / prepTasks[task].costMs, 1);
+      card.setAlpha(!this.paused && !this.away && (working || done || this.prep.canStart(task)) ? 1 : 0.48);
     }
   }
 
   private prepare(task: PrepTask): void {
     if (this.briefing.open || this.paused || this.away || this.ending || this.prep.has(task)) return;
     this.tick();
-    if (!this.prep.prepare(task)) {
+    if (this.prep.active || this.prep.has(task)) return;
+    if (!this.prep.start(task)) {
       playSound('blocked');
       this.notice.show('Not enough time', 'Pick a quicker task or go to sleep.', true);
       return;
     }
-    const { done, benefit } = prepTasks[task];
-    playSound(task === 'bag' ? 'pack' : 'prep');
-    this.notice.show(done, benefit);
+    playSound('tap');
     this.refresh();
   }
 
   private togglePause(): void {
-    if (this.briefing.open) return;
+    if (this.briefing.open || this.ending) return;
     this.tick();
     this.paused = !this.paused;
     setMusicPaused(this.paused || this.away);
@@ -197,6 +213,7 @@ export class NightScene extends Phaser.Scene {
 
   private sleep(): void {
     if (this.briefing.open || this.paused || this.away || this.ending) return;
+    this.tick();
     this.ending = true;
     setMusicPaused(true);
     playSound('sleep');

@@ -1,6 +1,7 @@
 ﻿import Phaser from 'phaser';
 import { essentialItems, type RunResult } from '../core/run';
 import { playSound } from './audio';
+import { finishTime, personalBest, recordFinish } from './personalBest';
 import { button, characterArt, label, palette, panel, soundButton } from './visuals';
 import { fitLayout, motionAllowed, reveal } from './viewport';
 import { setMusicTrack } from './score';
@@ -95,6 +96,8 @@ export class MenuScene extends Phaser.Scene {
     const sound = soundButton(this);
     const music = soundButton(this, 0, 0, true);
     const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
+    const best = personalBest();
+    const record = best === undefined ? undefined : label(this, 0, 0, `Personal best · ${finishTime(best)}`, 16, palette.mint, true);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
       const titleY = portrait ? 142 : 185;
@@ -103,6 +106,7 @@ export class MenuScene extends Phaser.Scene {
       illustration.setPosition(portrait ? width / 2 : 710, portrait ? 388 : height / 2);
       play.setPosition(center, portrait ? 586 : 323);
       hint.setPosition(center, portrait ? 638 : 382);
+      record?.setPosition(center, portrait ? 673 : 424);
       sound.setPosition(width - 70, height - 30);
       music.setPosition(width - 181, height - 30);
     });
@@ -115,10 +119,11 @@ export class ResultsScene extends Phaser.Scene {
     super('results');
   }
 
-  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes, director, directorRecap }: RunResult): void {
+  create({ outcome, remainingMs, missing, looseNotebook, director, directorRecap }: RunResult): void {
     setMusicTrack();
     reveal(this);
     const success = outcome === 'ready';
+    const finish = recordFinish({ outcome, remainingMs });
     playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
@@ -131,12 +136,14 @@ export class ResultsScene extends Phaser.Scene {
     const title = label(this, 0, 0, titles[outcome], 49, success ? palette.mint : palette.amber, true);
     const checklist = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);
     const details = {
-      ready: `All essentials ready with ${Math.ceil(remainingMs / 1000)}s to spare.`,
+      ready: finish ? finishTime(finish.tenths) : '',
       forgotten: `Still needed · ${checklist.join(', ')}`,
       late: 'The bus left without you.',
     };
-    const detail = label(this, 0, 0, details[outcome], 18, palette.muted).setWordWrapWidth(440).setAlign('center');
-    const extras = label(this, 0, 0, `Prep ${preparedCount}  ·  Snoozes ${snoozes}  ·  Extras ${activitiesCompleted}`, 16, palette.muted);
+    const detail = label(this, 0, 0, details[outcome], success ? 34 : 18, success ? palette.cream : palette.muted, success)
+      .setWordWrapWidth(440).setAlign('center');
+    const record = finish ? label(this, 0, 0, finish.isRecord ? 'New personal best!' : `Personal best · ${finishTime(finish.best)}`,
+      16, finish.isRecord ? palette.mint : palette.muted, finish.isRecord) : undefined;
     const sources = { live: 'Live AI scenario', cached: 'Saved AI scenario', procedural: 'Local scenario', bundled: 'Bundled scenario' };
     const source = label(this, 0, 0, [sources[director.source], directorRecap].filter(Boolean).join('  ·  '), 14, palette.muted);
     const retryRound = () => this.scene.start('night', { retry: director });
@@ -150,8 +157,8 @@ export class ResultsScene extends Phaser.Scene {
       hero.setPosition(x, y - 57);
       title.setPosition(x, y + 45);
       detail.setPosition(x, y + 94);
-      extras.setPosition(x, y + 129);
-      source.setPosition(x, y + 152);
+      record?.setPosition(x, y + 133);
+      source.setPosition(x, y + (success ? 158 : 132));
       retry.setPosition(x - 156, y + 193);
       next.setPosition(x, y + 193);
       menu.setPosition(x + 156, y + 193);

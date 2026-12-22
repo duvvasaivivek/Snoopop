@@ -15,29 +15,41 @@ export const prepOrder = Object.keys(prepTasks) as PrepTask[];
 
 export class NightPrep {
   remainingMs = prepDurationMs;
+  active?: { task: PrepTask; remainingMs: number };
   private readonly completed = new Set<PrepTask>();
 
   get count(): number {
     return this.completed.size;
   }
 
-  advance(elapsedMs: number): void {
-    this.remainingMs = Math.max(0, this.remainingMs - elapsedMs);
+  advance(elapsedMs: number): PrepTask | undefined {
+    const elapsed = Math.min(Math.max(0, elapsedMs), this.remainingMs);
+    this.remainingMs -= elapsed;
+    if (!this.active) return;
+    this.active.remainingMs -= elapsed;
+    if (this.active.remainingMs > 0) return;
+    const { task } = this.active;
+    this.completed.add(task);
+    this.active = undefined;
+    return task;
   }
 
   has(task: PrepTask): boolean {
     return this.completed.has(task);
   }
 
-  prepare(task: PrepTask): boolean {
-    const cost = prepTasks[task].costMs;
-    if (this.has(task) || cost > this.remainingMs) return false;
-    this.completed.add(task);
-    this.advance(cost);
+  canStart(task: PrepTask): boolean {
+    return !this.active && !this.has(task) && prepTasks[task].costMs <= this.remainingMs;
+  }
+
+  start(task: PrepTask): boolean {
+    if (!this.canStart(task)) return false;
+    this.active = { task, remainingMs: prepTasks[task].costMs };
     return true;
   }
 
   finish(): Preparation {
+    this.active = undefined;
     return [...this.completed];
   }
 }
