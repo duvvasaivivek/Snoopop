@@ -24,6 +24,7 @@ export function openActivity(scene: Phaser.Scene, kind: MiniGame, finish: (resul
   ]);
   const root = scene.add.container(0, 0, [shade, card]);
   const countdown = label(scene, -135, 126, '8s', 16, palette.amber, true);
+  const sandbar = scene.add.rectangle(-182, 102, 364, 3, palette.mint).setOrigin(0, 0.5);
   let elapsed = 0;
   let closed = false;
   let action: (key: string) => void = () => {};
@@ -36,7 +37,8 @@ export function openActivity(scene: Phaser.Scene, kind: MiniGame, finish: (resul
     finish(result);
   }
 
-  card.add([countdown, button(scene, 135, 126, 92, 'Cancel', () => close('cancelled'), 'secondary', 32)]);
+  card.add([scene.add.rectangle(0, 102, 364, 3, palette.line), sandbar, countdown,
+    button(scene, 135, 126, 92, 'Cancel', () => close('cancelled'), 'secondary', 32)]);
   const point = (pointer: Phaser.Input.Pointer) => scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
 
   if (kind === 'pack') {
@@ -68,6 +70,8 @@ export function openActivity(scene: Phaser.Scene, kind: MiniGame, finish: (resul
     const choose = (index: number) => {
       if (index === answer) close('done');
       else {
+        sandbar.setScale(1 - elapsed / timeLimit, 1);
+        if (elapsed > timeLimit * 0.75) sandbar.setFillStyle(palette.amber);
         elapsed += 1300;
         playSound('blocked');
         feedback.setText('Wrong stripe · try again');

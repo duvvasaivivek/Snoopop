@@ -8,7 +8,8 @@ import { replayScenario, type DirectedScenario } from '../core/scenario.ts';
 import { propArt } from './houseArt';
 import { eventNotice } from './notice';
 import { bedroomVignette } from './screens';
-import { fitLayout } from './viewport';
+import { fitLayout, reveal } from './viewport';
+import { setMusicPaused, setMusicTrack } from './score';
 import { button, label, palette, panel } from './visuals';
 
 const prepProps = { bag: 'backpack', clothes: 'clothes', phone: 'phone', keys: 'keys', shoes: 'shoes', water: 'water' } as const;
@@ -19,6 +20,8 @@ export class PrologueScene extends Phaser.Scene {
   }
 
   create(): void {
+    setMusicTrack('night');
+    reveal(this);
     const art = bedroomVignette(this, 'prep').view;
     const chapter = label(this, 0, 0, '11:18 PM', 15, palette.amber, true);
     const title = label(this, 0, 0, 'Class tomorrow.', 43, palette.cream, true);
@@ -58,6 +61,8 @@ export class NightScene extends Phaser.Scene {
   }
 
   create({ retry }: { retry?: DirectedScenario } = {}): void {
+    setMusicTrack('night');
+    reveal(this);
     this.retry = retry;
     this.prep = new NightPrep();
     this.ending = false;
@@ -126,9 +131,11 @@ export class NightScene extends Phaser.Scene {
     const blur = () => {
       this.tick();
       this.away = true;
+      setMusicPaused(true);
     };
     const focus = () => {
       this.away = document.hidden || !document.hasFocus();
+      setMusicPaused(this.away || this.paused);
       this.lastTick = performance.now();
     };
     this.input.keyboard?.on('keydown', keydown);
@@ -184,12 +191,14 @@ export class NightScene extends Phaser.Scene {
     if (this.briefing.open) return;
     this.tick();
     this.paused = !this.paused;
+    setMusicPaused(this.paused || this.away);
     this.refresh();
   }
 
   private sleep(): void {
     if (this.briefing.open || this.paused || this.away || this.ending) return;
     this.ending = true;
+    setMusicPaused(true);
     playSound('sleep');
     const prep = this.prep;
     const preparation = prep.finish();
@@ -212,6 +221,8 @@ export class AlarmScene extends Phaser.Scene {
   }
 
   create({ preparation = [], director }: { preparation?: Preparation; director?: DirectedScenario } = {}): void {
+    setMusicTrack();
+    reveal(this, 220);
     const art = bedroomVignette(this, 'dawn');
     const title = label(this, 0, 0, 'The Alarm', 32, palette.cream, true);
     const clock = label(this, 0, 0, '', 53, palette.amber, true);

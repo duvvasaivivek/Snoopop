@@ -1,6 +1,7 @@
 ﻿import Phaser from 'phaser';
-import { RENDER_SCALE } from './viewport';
-import { playSound, soundEnabled, toggleSound } from './audio';
+import { motionAllowed, RENDER_SCALE } from './viewport';
+import { playSound, soundEnabled, toggleSound, toggleMusicPlayback } from './audio';
+import { musicEnabled } from './score';
 
 export const palette = {
   navy: 0x17252e,
@@ -81,10 +82,10 @@ export function button(
   return control;
 }
 
-export function soundButton(scene: Phaser.Scene, x = 0, y = 0): Phaser.GameObjects.Container {
-  const caption = (enabled: boolean) => enabled ? 'Sound On' : 'Sound Off';
-  const control = button(scene, x, y, 102, caption(soundEnabled()), () => {
-    (control.getAt(3) as Phaser.GameObjects.Text).setText(caption(toggleSound()));
+export function soundButton(scene: Phaser.Scene, x = 0, y = 0, music = false): Phaser.GameObjects.Container {
+  const caption = (enabled: boolean) => `${music ? 'Music' : 'SFX'} ${enabled ? 'On' : 'Off'}`;
+  const control = button(scene, x, y, 102, caption(music ? musicEnabled() : soundEnabled()), () => {
+    (control.getAt(3) as Phaser.GameObjects.Text).setText(caption(music ? toggleMusicPlayback() : toggleSound()));
   }, 'secondary', 30);
   return control;
 }
@@ -115,23 +116,32 @@ export function notebookArt(scene: Phaser.Scene, x: number, y: number): Phaser.G
 }
 
 type Expression = 'awake' | 'sleeping' | 'happy' | 'worried';
+type Pose = 'idle' | 'walk' | 'run' | 'jump' | 'stumble' | 'celebrate' | 'sleep';
 
 export function characterArt(
   scene: Phaser.Scene,
   x: number,
   y: number,
   expression: Expression = 'awake',
-): Phaser.GameObjects.Container {
+) {
   const art = scene.add.graphics();
-  art.fillStyle(0x1e2226, 0.25).fillEllipse(0, 1, 65, 12);
-  outlined(art, -24, -16, 25, 15, 0x57414a, 7);
-  outlined(art, 1, -16, 25, 15, 0x57414a, 7);
-  art.lineStyle(2, 0xb98985).lineBetween(-19, -7, -9, -7).lineBetween(6, -7, 16, -7);
+  const shadow = scene.add.graphics();
+  shadow.fillStyle(0x1e2226, 0.25).fillEllipse(0, 1, 65, 12);
+  const feet = [-12, 13].map(x => {
+    const foot = scene.add.graphics({ x, y: -14 });
+    outlined(foot, -12, -2, 24, 15, 0x57414a, 7);
+    foot.lineStyle(1.5, 0xc98f86).lineBetween(-8, 6, 5, 6);
+    foot.fillStyle(0xe4b69e).fillRoundedRect(-8, 10, 16, 2, 1);
+    return foot;
+  });
+  const hands = [-24, 24].map(x => {
+    const hand = scene.add.graphics({ x, y: -37 });
+    outlined(hand, -6, 0, 12, 20, palette.peach, 6);
+    return hand;
+  });
   outlined(art, -25, -51, 50, 40, 0x528d85, 13);
   art.fillStyle(0x3c6b6b).fillRoundedRect(-23, -23, 46, 10, 4);
   art.lineStyle(1, 0x9dc5ad).lineBetween(-14, -33, 15, -33).lineBetween(-17, -27, 17, -27);
-  outlined(art, -31, -39, 12, 20, palette.peach, 6);
-  outlined(art, 20, -39, 12, 20, palette.peach, 6);
   outlined(art, -38, -70, 15, 20, 0xeaa17d, 7);
   outlined(art, 23, -70, 15, 20, 0xeaa17d, 7);
   outlined(art, -32, -92, 64, 60, palette.peach, 23);
@@ -161,5 +171,30 @@ export function characterArt(
   } else {
     art.lineStyle(2, ink).beginPath().moveTo(-4, -48).lineTo(2, -45).lineTo(7, -48).strokePath();
   }
-  return scene.add.container(x, y, [art]);
+  const body = scene.add.container(0, 0, [art, ...hands]);
+  const character = scene.add.container(x, y, [shadow, ...feet, body]);
+  const animate = motionAllowed();
+  return Object.assign(character, {
+    pose(pose: Pose, phase: number, elevation = 0) {
+      const stride = animate && (pose === 'walk' || pose === 'run') ? Math.sin(phase) : 0;
+      const reach = pose === 'run' ? 12 : 7;
+      const celebration = animate && pose === 'celebrate' ? Math.abs(Math.sin(phase)) * 14 : 0;
+      feet.forEach((foot, index) => {
+        const amount = index === 0 ? stride : -stride;
+        const lift = pose === 'jump' ? 8 - index * 3 : Math.max(0, amount) * reach * 0.56;
+        foot.setPosition((index === 0 ? -12 : 13) + amount * reach, -14 - lift - celebration).setRotation(amount * 0.23);
+      });
+      hands.forEach((hand, index) => {
+        const side = index === 0 ? -1 : 1;
+        const swing = pose === 'celebrate' ? -side * (2.35 + stride * 0.1)
+          : pose === 'jump' || pose === 'stumble' ? -side * 1.35 : stride * side * -0.68;
+        hand.setRotation(swing);
+      });
+      body.y = animate ? pose === 'sleep' ? Math.sin(phase) * 1.5
+        : pose === 'celebrate' ? -celebration
+          : -Math.abs(stride) * 3 : 0;
+      body.rotation = pose === 'stumble' ? -0.24 : pose === 'run' ? 0.13 : 0;
+      shadow.setY(elevation).setScale(pose === 'jump' ? 0.72 : 1, 1);
+    },
+  });
 }

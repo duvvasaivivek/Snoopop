@@ -111,8 +111,11 @@ function windowArt(art: Graphics, x: number, y: number, width: number, fill: num
 
 function drawDecor(art: Graphics, room: RoomId): void {
   if (room === 'bedroom') {
+    polygon(art, [{ x: 233, y: 104 }, { x: 333, y: 104 }, { x: 465, y: 257 }, { x: 348, y: 257 }], 0xffdf9e, 0.33);
+    polygon(art, [{ x: 542, y: 79 }, { x: 652, y: 79 }, { x: 727, y: 200 }, { x: 627, y: 200 }], 0xffdf9e, 0.25);
     windowArt(art, 229, 62, 113, 0x83b5b3);
     windowArt(art, 537, 39, 121, 0x83b5b3);
+    art.fillStyle(0xa45e70).fillRoundedRect(225, 63, 13, 45, 3).fillRoundedRect(335, 63, 13, 45, 3);
     art.fillStyle(0x986b80).fillRoundedRect(181, 340, 318, 95, 43);
     art.lineStyle(2, 0xdab49b).strokeRoundedRect(191, 350, 298, 75, 36);
     art.lineStyle(1, 0xf1ceb5, 0.7);
@@ -121,12 +124,16 @@ function drawDecor(art: Graphics, room: RoomId): void {
     }
     plant(art, 692, 117, 0xa16d71);
   } else if (room === 'bathroom') {
+    polygon(art, [{ x: 302, y: 117 }, { x: 403, y: 117 }, { x: 518, y: 250 }, { x: 419, y: 250 }], 0xecf4d1, 0.38);
     windowArt(art, 298, 76, 108, 0x8ebebd);
     art.fillStyle(0x80a4a5).fillRoundedRect(270, 269, 142, 86, 35);
     art.lineStyle(2, 0xb6d8c6).strokeRoundedRect(280, 278, 122, 68, 28);
     outlined(art, 573, 300, 44, 61, 0xdd9b84, 5, 0x8e726e);
     art.lineStyle(2, 0xf9c8a4).lineBetween(580, 345, 610, 345).lineBetween(580, 351, 610, 351);
+    art.fillStyle(0xece1c4).fillRoundedRect(231, 392, 24, 31, 4);
+    art.fillStyle(0x87aaa0).fillRoundedRect(236, 388, 14, 7, 2);
   } else if (room === 'kitchen') {
+    polygon(art, [{ x: 481, y: 124 }, { x: 591, y: 124 }, { x: 702, y: 318 }, { x: 580, y: 318 }], 0xffefbe, 0.47);
     windowArt(art, 473, 80, 126, 0x8eb6a5);
     art.fillStyle(0xd18b61).fillRoundedRect(271, 370, 289, 55, 22);
     art.lineStyle(2, 0xf4d49e).strokeRoundedRect(279, 377, 274, 41, 15);
@@ -134,11 +141,15 @@ function drawDecor(art: Graphics, room: RoomId): void {
     for (let x = 297; x < 539; x += 24) art.lineBetween(x, 382, x - 8, 414);
     plant(art, 718, 350, 0xb37c56);
   } else {
+    polygon(art, [{ x: 438, y: 437 }, { x: 485, y: 437 }, { x: 546, y: 362 }, { x: 511, y: 365 }], 0xfbd9a1, 0.31);
     art.fillStyle(0x6b8884).fillRoundedRect(353, 245, 145, 183, 24);
     art.lineStyle(3, 0xb3c3a3).strokeRoundedRect(362, 253, 127, 165, 18);
     art.lineStyle(1, 0xd0d6a4, 0.6).strokeRoundedRect(368, 259, 115, 153, 14);
     art.fillStyle(0xa96653).fillRoundedRect(169, 371, 89, 7, 2);
     plant(art, 548, 379, 0xa86e60);
+    art.fillStyle(0x8b6359).fillRoundedRect(474, 121, 41, 31, 3);
+    art.fillStyle(0xf8dfb2).fillRoundedRect(478, 125, 33, 23, 2);
+    art.fillStyle(0x7b9d82).fillTriangle(480, 146, 492, 131, 503, 146).fillCircle(503, 132, 3);
   }
 }
 
@@ -164,6 +175,7 @@ export function furnish(scene: Phaser.Scene, fixture: Fixture): Graphics {
     art.fillStyle(0xa8c2ae).fillRoundedRect(x + 8, y + 60, w - 16, 13, 5);
     art.lineStyle(2, 0xa3b9a2, 0.8);
     for (let dx = 18; dx < w - 8; dx += 17) art.lineBetween(x + dx, y + 77, x + dx, y + h - 5);
+    art.fillStyle(0xf5dbb3, 0.75).fillCircle(x + w / 2, y + h - 19, 5);
   } else if (kind === 'shower') {
     outlined(art, x, y + 5, w, h, 0x72a39f, 13, 0x52827e);
     outlined(art, x + 6, y, w - 12, h - 3, 0xc2ded5, 11, 0x689991);

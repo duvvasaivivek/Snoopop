@@ -3,6 +3,12 @@ import Phaser from 'phaser';
 export const RENDER_SCALE = 2;
 export const LANDSCAPE = { width: 960, height: 540 };
 export const PORTRAIT = { width: 540, height: 760 };
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+export const motionAllowed = () => !motionPreference.matches;
+
+export function reveal(scene: Phaser.Scene, duration = 170): void {
+  if (motionAllowed()) scene.cameras.main.fadeFrom(duration, 23, 37, 46, true);
+}
 
 export function fitLayout(
   scene: Phaser.Scene,

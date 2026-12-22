@@ -1,3 +1,5 @@
+import { attachScore, detachScore, musicEnabled, toggleMusic } from './score';
+
 type Tone = [offset: number, duration: number, frequency: number, level: number, wave: OscillatorType, endFrequency?: number];
 type Noise = [offset: number, duration: number, frequency: number, level: number];
 type Cue = { tones?: Tone[]; noise?: Noise[] };
@@ -55,7 +57,7 @@ function readEnabled(): boolean {
 }
 
 function unlock(): void {
-  if (!enabled || typeof AudioContext === 'undefined') return;
+  if ((!enabled && !musicEnabled()) || typeof AudioContext === 'undefined') return;
   if (!context) {
     try {
       context = new AudioContext();
@@ -63,11 +65,12 @@ function unlock(): void {
       return;
     }
     master = context.createGain();
-    master.gain.value = masterLevel;
+    master.gain.value = enabled ? masterLevel : 0;
     const limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -14;
     limiter.ratio.value = 4;
     master.connect(limiter).connect(context.destination);
+    attachScore(context, limiter);
   }
   if (context.state !== 'running' && !resuming) {
     resuming = context.resume().catch(() => {}).finally(() => { resuming = undefined; });
@@ -79,6 +82,7 @@ export function bindSoundPlayback(): () => void {
   for (const gesture of gestures) window.addEventListener(gesture, unlock, true);
   return () => {
     for (const gesture of gestures) window.removeEventListener(gesture, unlock, true);
+    detachScore();
     if (context) void context.close().catch(() => {});
     context = undefined;
     master = undefined;
@@ -88,6 +92,12 @@ export function bindSoundPlayback(): () => void {
 
 export function soundEnabled(): boolean {
   return enabled;
+}
+
+export function toggleMusicPlayback(): boolean {
+  const active = toggleMusic();
+  if (active) unlock();
+  return active;
 }
 
 export function toggleSound(): boolean {

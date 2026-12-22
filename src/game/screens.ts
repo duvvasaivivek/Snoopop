@@ -2,7 +2,8 @@
 import { essentialItems, type RunResult } from '../core/run';
 import { playSound } from './audio';
 import { button, characterArt, label, palette, panel, soundButton } from './visuals';
-import { fitLayout } from './viewport';
+import { fitLayout, motionAllowed, reveal } from './viewport';
+import { setMusicTrack } from './score';
 
 export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | 'dawn' = 'night') {
   const dawn = stage === 'dawn';
@@ -49,11 +50,15 @@ export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | '
   quilt.lineBetween(-62, 46, 88, 46);
   const snooze = label(scene, -160, -44, 'z z', 18, palette.mint, true).setRotation(-0.22);
   snooze.setAlpha(0.8).setVisible(!preparing);
-  scene.tweens.add({ targets: snooze, y: -52, alpha: 0.4, duration: 1350, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+  if (motionAllowed()) {
+    scene.tweens.add({ targets: snooze, y: -52, alpha: 0.4, duration: 1350, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    if (!preparing) scene.tweens.addCounter({ from: 0, to: Math.PI * 2, duration: 2700, repeat: -1,
+      onUpdate: tween => reactions[0].pose('sleep', tween.getValue() ?? 0) });
+  }
   const ring = scene.add.graphics({ x: 134, y: 42 }).setVisible(dawn);
   ring.lineStyle(2, 0xffdc9f).beginPath().arc(0, 0, 25, -1.3, -0.35).strokePath();
   ring.lineStyle(2, 0xffdc9f).beginPath().arc(0, 0, 26, -2.8, -1.86).strokePath();
-  if (dawn) scene.tweens.add({ targets: ring, alpha: 0.15, scale: 1.35, duration: 330, yoyo: true, repeat: -1 });
+  if (dawn && motionAllowed()) scene.tweens.add({ targets: ring, alpha: 0.15, scale: 1.35, duration: 330, yoyo: true, repeat: -1 });
   const view = scene.add.container(0, 0, [frame, room, ...reactions, quilt, snooze, ring]);
   if (preparing) {
     const papers = scene.add.graphics();
@@ -64,7 +69,12 @@ export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | '
   return {
     view,
     react(count: number) {
-      reactions.forEach((character, index) => character.setVisible(index === Math.min(count, reactions.length - 1)));
+      const current = Math.min(count, reactions.length - 1);
+      reactions.forEach((character, index) => character.setVisible(index === current));
+      if (count > 0 && motionAllowed()) {
+        scene.tweens.killTweensOf(reactions[current]);
+        scene.tweens.add({ targets: reactions[current], y: 52, duration: 110, yoyo: true, ease: 'Sine.Out' });
+      }
       snooze.setVisible(count === 0);
     },
   };
@@ -76,11 +86,14 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
+    setMusicTrack('night');
+    reveal(this, 260);
     const illustration = bedroomVignette(this).view;
     const title = label(this, 0, 0, 'SNOOPOP', 76, palette.cream, true).setLetterSpacing(1);
     const tagline = label(this, 0, 0, 'Sleep. Snooze. Scramble.', 22, palette.amber);
     const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('prologue'));
     const sound = soundButton(this);
+    const music = soundButton(this, 0, 0, true);
     const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
@@ -91,6 +104,7 @@ export class MenuScene extends Phaser.Scene {
       play.setPosition(center, portrait ? 586 : 323);
       hint.setPosition(center, portrait ? 638 : 382);
       sound.setPosition(width - 70, height - 30);
+      music.setPosition(width - 181, height - 30);
     });
     this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('prologue'));
   }
@@ -102,10 +116,17 @@ export class ResultsScene extends Phaser.Scene {
   }
 
   create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes, director, directorRecap }: RunResult): void {
+    setMusicTrack();
+    reveal(this);
     const success = outcome === 'ready';
     playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
+    if (success) {
+      hero.pose('celebrate', 0);
+      if (motionAllowed()) this.tweens.addCounter({ from: 0, to: Math.PI, duration: 510, repeat: 2,
+        onUpdate: tween => hero.pose('celebrate', tween.getValue() ?? 0) });
+    } else hero.pose('stumble', 0);
     const titles = { ready: 'Caught the Bus!', forgotten: 'Forgot Something!', late: 'Late Again!' };
     const title = label(this, 0, 0, titles[outcome], 49, success ? palette.mint : palette.amber, true);
     const checklist = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);

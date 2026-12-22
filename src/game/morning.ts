@@ -8,7 +8,8 @@ import { phaseBriefing } from './briefing';
 import { doorArt, furnish, houseMap, prepareRooms, propArt, roomGround, ROOM_HEIGHT, ROOM_WIDTH } from './houseArt';
 import { eventNotice } from './notice';
 import { button, characterArt, label, palette, panel, soundButton } from './visuals';
-import { fitLayout } from './viewport';
+import { fitLayout, reveal } from './viewport';
+import { setMusicIntensity, setMusicPaused, setMusicTrack } from './score';
 
 const inventoryLabels: Record<EssentialItem, string> = {
   idCard: 'ID',
@@ -27,7 +28,7 @@ export class MorningScene extends Phaser.Scene {
   private run!: Run;
   private room: RoomId = 'bedroom';
   private character!: Phaser.GameObjects.Container;
-  private avatar!: Phaser.GameObjects.Container;
+  private avatar!: ReturnType<typeof characterArt>;
   private roomLayer!: Phaser.GameObjects.Container;
   private furnitureLayer!: Phaser.GameObjects.Container;
   private map!: ReturnType<typeof houseMap>;
@@ -73,6 +74,8 @@ export class MorningScene extends Phaser.Scene {
   }
 
   create({ preparation = [], snoozes = 0, director }: Partial<MorningStart> = {}): void {
+    setMusicTrack('morning');
+    reveal(this);
     this.run = new Run({ preparation, snoozes, director });
     this.activity = undefined;
     this.paused = false;
@@ -229,7 +232,7 @@ export class MorningScene extends Phaser.Scene {
       playSound('step');
       this.nextFootstep = time + (sprinting ? 145 : 240);
     }
-    this.avatar.y = moving ? -Math.abs(Math.sin(time / 61)) * 3 : 0;
+    this.avatar.pose(moving ? sprinting ? 'run' : 'walk' : 'idle', time / (sprinting ? 51 : 76));
     this.updateHud();
   }
 
@@ -271,8 +274,9 @@ export class MorningScene extends Phaser.Scene {
     const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
     const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night', { retry: this.run.director }), 'secondary');
     const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
-    const sound = soundButton(this, 0, 129);
-    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu, sound]);
+    const sound = soundButton(this, -56, 129);
+    const music = soundButton(this, 56, 129, true);
+    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu, sound, music]);
     return this.add.container(0, 0, [shade, card]).setVisible(false);
   }
 
@@ -510,7 +514,7 @@ export class MorningScene extends Phaser.Scene {
           if (entry) {
             playSound('door');
             this.showRoom(destination, entry.arrival);
-            this.cameras.main.fadeFrom(140, 23, 37, 46, true);
+            reveal(this, 140);
             if (!this.visitedRooms.has(destination)) {
               this.visitedRooms.add(destination);
               this.notice.show(`Entered the ${house[destination].name.toLowerCase()}`);
@@ -560,6 +564,7 @@ export class MorningScene extends Phaser.Scene {
 
   private updateHud(): void {
     const seconds = Math.ceil(this.run.remainingMs / 1000);
+    setMusicIntensity((55 - seconds) / 55);
     this.timer.setText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
     const minute = morningConfig.departureMinute - Math.ceil(this.run.remainingMs / morningConfig.millisecondsPerMinute);
     this.gameClock.setText(formatClock(minute));
@@ -651,6 +656,7 @@ export class MorningScene extends Phaser.Scene {
     this.tick();
     if (this.finishIfOver()) return;
     this.paused = true;
+    setMusicPaused(true);
     this.clearMovement();
     this.updateHud();
     this.children.bringToTop(this.pauseOverlay);
@@ -661,6 +667,7 @@ export class MorningScene extends Phaser.Scene {
     this.clearMovement();
     this.lastTick = performance.now();
     this.paused = false;
+    setMusicPaused(false);
     this.pauseOverlay.setVisible(false);
   }
 
