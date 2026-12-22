@@ -68,7 +68,7 @@ export function button(
   const shadow = panel(scene, width, height, 0x101b24, 0x101b24).setY(3);
   const plate = panel(scene, width, height, fill, rim);
   const hovered = panel(scene, width, height, hover, rim).setVisible(false);
-  const caption = label(scene, 0, 0, value, value === '‹' || value === '›' ? 30 : 18, foreground, true);
+  const caption = label(scene, 0, 0, value, height <= 34 ? 14 : 18, foreground, true);
   const control = scene.add.container(x, y, [shadow, plate, hovered, caption]).setSize(width, height);
   control.setInteractive({ useHandCursor: true });
   control.on('pointerover', () => hovered.setVisible(true));

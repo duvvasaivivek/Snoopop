@@ -124,6 +124,19 @@ export const house: Record<RoomId, Room> = {
 
 const playerRadius = 12;
 
+export function doorToward(start: RoomId, destination: RoomId): Door | undefined {
+  const visited = new Set<RoomId>([start]);
+  const queue: { room: RoomId; first?: Door }[] = [{ room: start }];
+  for (const { room, first } of queue) {
+    if (room === destination) return first;
+    for (const door of house[room].doors) {
+      if (door.to === 'outside' || visited.has(door.to)) continue;
+      visited.add(door.to);
+      queue.push({ room: door.to, first: first ?? door });
+    }
+  }
+}
+
 function inFloor(floor: readonly Point[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = floor.length - 1; i < floor.length; j = i++) {
