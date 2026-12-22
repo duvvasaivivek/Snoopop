@@ -1,34 +1,49 @@
-import Phaser from 'phaser';
-import { Run, sliceConfig } from '../core/run';
-import { bedroomArt, button, characterArt, label, notebookArt, palette, panel, ROOM_HEIGHT, ROOM_WIDTH } from './visuals';
+﻿import Phaser from 'phaser';
+import { canStand, house, morningSpawn, type Door, type Point, type RoomId, type Spot } from '../core/house';
+import { morningConfig, requiredItems, Run, type EssentialItem } from '../core/run';
+import { doorArt, furnish, houseMap, prepareRooms, propArt, roomGround, ROOM_HEIGHT, ROOM_WIDTH } from './houseArt';
+import { button, characterArt, label, palette, panel } from './visuals';
 import { fitLayout } from './viewport';
 
-const room = {
-  left: 48,
-  right: 912,
-  start: 173,
-  floor: 413,
-  notebook: 515,
-  door: 829,
-} as const;
+const inventoryLabels: Record<EssentialItem, string> = {
+  idCard: 'ID',
+  backpack: 'Bag',
+  notebook: 'Notebook',
+  shoes: 'Shoes',
+};
 
-type Direction = -1 | 1;
+type Direction = 'left' | 'right' | 'up' | 'down';
+type Target = Spot | { kind: 'door'; door: Door; at: Point; prompt: string }
+  | { kind: 'pack'; at: Point; prop: Point; prompt: string };
+type RoomTarget = { target: Target; cue: Phaser.GameObjects.Graphics; prop?: Phaser.GameObjects.Graphics };
 
 export class MorningScene extends Phaser.Scene {
   private run!: Run;
+  private room: RoomId = 'bedroom';
   private character!: Phaser.GameObjects.Container;
-  private notebook!: Phaser.GameObjects.Graphics;
-  private notebookCue!: Phaser.GameObjects.Graphics;
-  private doorCue!: Phaser.GameObjects.Graphics;
+  private avatar!: Phaser.GameObjects.Container;
+  private roomLayer!: Phaser.GameObjects.Container;
+  private furnitureLayer!: Phaser.GameObjects.Container;
+  private map!: ReturnType<typeof houseMap>;
+  private roomName!: Phaser.GameObjects.Text;
+  private roomTargets: RoomTarget[] = [];
   private timer!: Phaser.GameObjects.Text;
+  private gameClock!: Phaser.GameObjects.Text;
   private prompt!: Phaser.GameObjects.Text;
-  private objective!: Phaser.GameObjects.Text;
+  private inventory!: Phaser.GameObjects.Container;
+  private inventoryCells: Array<{
+    item: EssentialItem;
+    contents: Phaser.GameObjects.Container;
+    state: Phaser.GameObjects.Text;
+  }> = [];
   private pauseOverlay!: Phaser.GameObjects.Container;
-  private movementKeys?: Record<'left' | 'right' | 'a' | 'd', Phaser.Input.Keyboard.Key>;
+  private movementKeys?: Record<Direction | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private readonly movementPointers = new Map<number, Direction>();
   private paused = false;
   private touchControls = false;
   private timerUrgent = false;
+  private feedback = '';
+  private feedbackUntil = 0;
   private lastTick = 0;
 
   constructor() {
@@ -39,57 +54,59 @@ export class MorningScene extends Phaser.Scene {
     this.run = new Run();
     this.paused = false;
     this.timerUrgent = false;
+    this.feedback = '';
+    this.feedbackUntil = 0;
     this.touchControls = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    prepareRooms(this);
 
-    const roomArt = bedroomArt(this);
-    this.notebook = notebookArt(this, room.notebook, 304);
-    this.notebookCue = this.drawTargetCue(room.notebook, 274, palette.amber);
-    this.doorCue = this.drawTargetCue(room.door, 145, palette.mint).setVisible(false);
-    this.character = characterArt(this, room.start, room.floor);
-    const surround = panel(this, ROOM_WIDTH + 8, ROOM_HEIGHT + 8, 0x101c25, palette.line, 8)
-      .setPosition(ROOM_WIDTH / 2, ROOM_HEIGHT / 2);
-    const playfield = this.add.container(0, 0, [surround, roomArt, this.notebook, this.notebookCue, this.doorCue, this.character]);
-    const clockPlate = panel(this, 96, 40, palette.panel, palette.line, 10);
+    this.roomLayer = this.add.container(0, 0);
+    this.avatar = characterArt(this, 0, 0).setScale(0.82);
+    this.character = this.add.container(0, 0, [this.avatar]);
+    this.furnitureLayer = this.add.container(0, 0, [this.character]);
+    const playfield = this.add.container(0, 0, [this.roomLayer, this.furnitureLayer]);
+    this.roomName = label(this, 0, 0, '', 27, palette.cream, true);
+    this.map = houseMap(this);
+    this.showRoom('bedroom', morningSpawn);
+
+    const clockPlate = panel(this, 113, 44, palette.panel, palette.line, 10);
     const clockIcon = this.add.graphics();
     clockIcon.lineStyle(1.5, palette.amber).strokeCircle(0, 0, 6.5).lineBetween(0, -4, 0, 0).lineBetween(0, 0, 3, 2);
-    this.timer = label(this, 0, 0, '', 22, palette.cream, true);
-    const clock = this.add.container(0, 0, [clockPlate, clockIcon.setX(-29), this.timer.setX(9)]);
-    this.objective = label(this, 0, 0, '', 19, palette.cream, true);
+    this.timer = label(this, 9, -8, '', 21, palette.cream, true);
+    this.gameClock = label(this, 9, 13, '', 12, palette.muted);
+    const clock = this.add.container(0, 0, [clockPlate, clockIcon.setX(-34), this.timer, this.gameClock]);
+    this.inventory = this.createInventory();
     const pause = button(this, 0, 0, 96, 'Pause', () => this.pause(), 'secondary', 40);
 
     this.prompt = label(this, 0, 0, '', this.touchControls ? 18 : 16, palette.muted);
-    const left = this.touchControls ? this.addDirectionButton('‹', -1) : undefined;
-    const right = this.touchControls ? this.addDirectionButton('›', 1) : undefined;
+    const pad = this.touchControls ? this.createDirectionPad() : undefined;
     const interact = this.touchControls ? button(this, 0, 0, 114, 'Interact', () => this.interact(), 'primary', 44) : undefined;
+    this.pauseOverlay = this.createPauseOverlay();
 
-    const shade = this.add.rectangle(0, 0, 1, 1, 0x101b24, 0.72).setOrigin(0).setInteractive();
-    const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
-    const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
-    const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
-    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.restart(), 'secondary');
-    const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
-    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu]);
-    this.pauseOverlay = this.add.container(0, 0, [shade, card]).setVisible(false);
-
+    const shade = this.pauseOverlay.getAt(0) as Phaser.GameObjects.Rectangle;
+    const card = this.pauseOverlay.getAt(1) as Phaser.GameObjects.Container;
     fitLayout(this, (width, height, portrait) => {
       const margin = portrait ? 20 : 24;
-      const scale = (width - margin * 2) / ROOM_WIDTH;
-      const fieldY = portrait ? 236 : 64;
+      const scale = portrait ? (width - margin * 2) / ROOM_WIDTH : (height - 107) / ROOM_HEIGHT;
+      const fieldY = portrait ? 229 : 67;
       const fieldBottom = fieldY + ROOM_HEIGHT * scale;
-      playfield.setPosition(margin, fieldY).setScale(scale);
-      clock.setPosition(margin + 48, portrait ? 140 : 30);
-      pause.setPosition(width - margin - 48, portrait ? 140 : 30);
-      this.objective.setPosition(width / 2, portrait ? 195 : 30);
-      this.prompt.setPosition(width / 2, portrait ? fieldBottom + 41 : height - 26);
-      const controlsY = portrait ? fieldBottom + 101 : height - 26;
-      left?.setPosition(margin + 30, controlsY);
-      right?.setPosition(margin + 98, controlsY);
+      const center = width / 2 - (portrait ? 0 : 53);
+      playfield.setPosition(center - ROOM_WIDTH * scale / 2, fieldY).setScale(scale);
+      this.roomName.setPosition(portrait ? 139 : 106, portrait ? 173 : 119);
+      this.map.view.setPosition(width - (portrait ? 137 : 103), portrait ? 173 : 176).setScale(portrait ? 0.66 : 0.93);
+      clock.setPosition(margin + 56.5, portrait ? 55 : 30);
+      pause.setPosition(width - margin - 48, portrait ? 55 : 30);
+      this.inventory.setPosition(width / 2, portrait ? 105 : 30);
+      this.prompt.setPosition(center, portrait ? fieldBottom + 18 : height - 22);
+      const controlsY = portrait ? height - 101 : height - 91;
+      pad?.setPosition(portrait ? 105 : 88, controlsY);
       interact?.setPosition(width - margin - 57, controlsY);
       shade.setSize(width, height).input?.hitArea.setSize(width, height);
       card.setPosition(width / 2, height / 2);
     });
 
     this.bindInput();
+    this.refreshRoomTargets();
+    this.refreshInventory();
     this.updateHud();
     this.lastTick = performance.now();
   }
@@ -101,15 +118,29 @@ export class MorningScene extends Phaser.Scene {
 
     const keys = this.movementKeys;
     const touch = Array.from(this.movementPointers.values());
-    const left = keys?.left.isDown || keys?.a.isDown || touch.includes(-1);
-    const right = keys?.right.isDown || keys?.d.isDown || touch.includes(1);
-    const direction = Number(right) - Number(left);
-    if (direction !== 0) {
-      const distance = direction * sliceConfig.walkSpeed * Math.min(delta, 50) / 1000;
-      this.character.x = Phaser.Math.Clamp(this.character.x + distance, room.left, room.right);
-      this.character.scaleX = direction;
+    const dx = Number(keys?.right.isDown || keys?.d.isDown || touch.includes('right'))
+      - Number(keys?.left.isDown || keys?.a.isDown || touch.includes('left'));
+    const dy = Number(keys?.down.isDown || keys?.s.isDown || touch.includes('down'))
+      - Number(keys?.up.isDown || keys?.w.isDown || touch.includes('up'));
+    let moving = false;
+    if (dx || dy) {
+      const distance = morningConfig.walkSpeed * Math.min(delta, 50) / (1000 * Math.hypot(dx, dy));
+      const room = house[this.room];
+      const x = this.character.x + dx * distance;
+      const y = this.character.y + dy * distance;
+      if (dx && canStand(room, x, this.character.y)) {
+        this.character.x = x;
+        moving = true;
+      }
+      if (dy && canStand(room, this.character.x, y)) {
+        this.character.y = y;
+        this.character.setDepth(y);
+        this.furnitureLayer.sort('depth');
+        moving = true;
+      }
+      if (dx) this.avatar.scaleX = Math.sign(dx) * this.avatar.scaleY;
     }
-    this.character.y = room.floor - (direction ? Math.abs(Math.sin(time / 62)) * 4 : 0);
+    this.avatar.y = moving ? -Math.abs(Math.sin(time / 61)) * 3 : 0;
     this.updateHud();
   }
 
@@ -119,9 +150,199 @@ export class MorningScene extends Phaser.Scene {
     this.lastTick = now;
   }
 
+  private createPauseOverlay(): Phaser.GameObjects.Container {
+    const shade = this.add.rectangle(0, 0, 1, 1, 0x101b24, 0.72).setOrigin(0).setInteractive();
+    const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
+    const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
+    const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
+    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.restart(), 'secondary');
+    const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
+    const card = this.add.container(0, 0, [modal, heading, resume, restart, menu]);
+    return this.add.container(0, 0, [shade, card]).setVisible(false);
+  }
+
+  private createInventory(): Phaser.GameObjects.Container {
+    const hud = this.add.container(0, 0);
+    this.inventoryCells = requiredItems.map((item, index) => {
+      const width = 114;
+      const x = (index - (requiredItems.length - 1) / 2) * (width + 5);
+      const background = panel(this, width, 40);
+      const icon = propArt(this, -42, 0, item).setScale(0.43);
+      const caption = label(this, -27, 0, inventoryLabels[item], 14, palette.cream, true).setOrigin(0, 0.5);
+      const state = label(this, 48, 0, '', 13, palette.muted, true);
+      const contents = this.add.container(0, 0, [icon, caption]);
+      hud.add(this.add.container(x, 0, [background, contents, state]));
+      return { item, contents, state };
+    });
+    return hud;
+  }
+
+  private refreshInventory(): void {
+    for (const { item, contents, state } of this.inventoryCells) {
+      const ready = this.run.itemReady(item);
+      const loose = this.run.has(item) && !ready;
+      contents.setAlpha(ready || loose ? 1 : 0.5);
+      state.setText(ready ? '\u2713' : loose ? '!' : '\u2013').setColor(ready ? '#9bd4c5' : loose ? '#f3be84' : '#b5c7c7');
+    }
+  }
+
+  private showRoom(room: RoomId, position: Point): void {
+    this.room = room;
+    this.character.setPosition(position.x, position.y).setDepth(position.y);
+    this.roomName.setText(house[room].name);
+    this.map.highlight(room);
+    this.roomLayer.removeAll(true);
+    this.roomLayer.add(roomGround(this, room));
+    this.furnitureLayer.remove(this.character);
+    this.furnitureLayer.removeAll(true);
+    const layout = house[room];
+    this.furnitureLayer.add(layout.fixtures.map(fixture => furnish(this, fixture)));
+    this.furnitureLayer.add(this.character);
+    this.roomLayer.add(layout.doors.map(door => doorArt(this, door)));
+
+    const targets: Target[] = [...layout.spots];
+    for (const door of layout.doors) {
+      const prompt = door.to === 'outside' ? 'Leave the house' : `Go to ${house[door.to].name.toLowerCase()}`;
+      targets.push({ kind: 'door', door, at: door.at, prompt });
+    }
+    const desk = layout.spots.find(spot => spot.kind === 'item' && spot.id === 'notebook');
+    if (desk) targets.push({ kind: 'pack', at: desk.at, prop: desk.prop, prompt: 'Pack notebook' });
+
+    this.roomTargets = targets.map(target => {
+      let prop: Phaser.GameObjects.Graphics | undefined;
+      let cue: Phaser.GameObjects.Graphics;
+      if (target.kind === 'door') {
+        cue = this.add.graphics(target.at).setDepth(target.at.y - 15);
+        cue.fillStyle(0x334b4b, 0.72).fillEllipse(0, 0, 32, 23);
+        const angle = Math.atan2(target.door.edge.y - target.at.y, target.door.edge.x - target.at.x);
+        cue.fillStyle(target.door.to === 'outside' ? palette.amber : palette.mint)
+          .fillTriangle(-4, -5, -4, 5, 5, 0).setRotation(angle);
+      } else {
+        const { x, y } = target.prop;
+        if (target.kind !== 'pack') {
+          const surface = layout.fixtures.find(fixture =>
+            x >= fixture.x && x <= fixture.x + fixture.w && y >= fixture.y && y <= fixture.y + fixture.h);
+          prop = propArt(this, x, y, target.id).setDepth((surface ? surface.y + surface.h : y) + 0.3);
+          this.furnitureLayer.add(prop);
+        }
+        cue = this.add.graphics({ x, y: y - 35 }).setDepth(ROOM_HEIGHT);
+        cue.fillStyle(palette.navy, 0.92).fillCircle(0, 0, 9);
+        cue.fillStyle(target.kind === 'activity' ? palette.mint : palette.amber).fillTriangle(-4, -2, 4, -2, 0, 4);
+      }
+      this.furnitureLayer.add(cue);
+      return { target, prop, cue };
+    });
+    this.furnitureLayer.sort('depth');
+  }
+
+  private available(target: Target): boolean {
+    switch (target.kind) {
+      case 'item': return !this.run.has(target.id);
+      case 'activity': return !this.run.completed(target.id);
+      case 'pack': return this.run.canPackNotebook();
+      default: return true;
+    }
+  }
+
+  private refreshRoomTargets(): void {
+    for (const { target, prop, cue } of this.roomTargets) {
+      const visible = this.available(target);
+      cue.setVisible(visible);
+      const station = target.kind === 'activity' && (target.id === 'breakfast' || target.id === 'brush');
+      prop?.setVisible(visible || station);
+    }
+  }
+
+  private nearbyTarget(): RoomTarget | undefined {
+    let nearest: RoomTarget | undefined;
+    let limit: number = morningConfig.interactionDistance;
+    for (const view of this.roomTargets) {
+      const { x, y } = view.target.at;
+      const distance = Math.hypot(this.character.x - x, this.character.y - y);
+      if (distance <= limit && this.available(view.target)) {
+        nearest = view;
+        limit = distance;
+      }
+    }
+    return nearest;
+  }
+
+  private interact(): void {
+    if (this.paused || this.run.outcome) return;
+    this.tick();
+    if (this.finishIfOver()) return;
+
+    const target = this.nearbyTarget()?.target;
+    if (!target) return;
+    switch (target.kind) {
+      case 'item':
+        this.run.collect(target.id);
+        this.showFeedback(target.id === 'notebook' ? 'Notebook picked up' : 'Item collected');
+        break;
+      case 'activity':
+        this.run.complete(target.id);
+        this.showFeedback(target.done);
+        break;
+      case 'pack':
+        this.run.packNotebook();
+        this.showFeedback('Notebook packed');
+        break;
+      case 'door': {
+        const destination = target.door.to;
+        if (destination === 'outside') {
+          this.run.leave();
+        } else {
+          const entry = house[destination].doors.find(door => door.to === this.room);
+          if (entry) {
+            this.showRoom(destination, entry.arrival);
+            this.cameras.main.fadeFrom(140, 23, 37, 46, true);
+            this.feedbackUntil = 0;
+          }
+        }
+        break;
+      }
+    }
+    if (this.finishIfOver()) return;
+    this.refreshRoomTargets();
+    this.refreshInventory();
+    this.updateHud();
+  }
+
+  private showFeedback(message: string): void {
+    this.feedback = message;
+    this.feedbackUntil = this.time.now + 1300;
+  }
+
+  private updateHud(): void {
+    const seconds = Math.ceil(this.run.remainingMs / 1000);
+    this.timer.setText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
+    const minute = morningConfig.departureMinute - Math.ceil(this.run.remainingMs / morningConfig.millisecondsPerMinute);
+    this.gameClock.setText(`${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')} AM`);
+    if (!this.timerUrgent && seconds <= 10) {
+      this.timerUrgent = true;
+      this.timer.setColor('#f3be84');
+    }
+
+    const current = this.nearbyTarget();
+    for (const view of this.roomTargets) view.cue.setAlpha(view === current ? 1 : 0.65);
+    if (current) {
+      const { target } = current;
+      const message = target.kind === 'door' && target.door.to === 'outside' && !requiredItems.every(item => this.run.itemReady(item))
+        ? 'Leave without essentials'
+        : target.prompt;
+      this.prompt.setText(this.touchControls ? message : `E  \u00b7  ${message}`);
+    } else if (this.feedbackUntil > this.time.now) {
+      this.prompt.setText(this.feedback);
+    } else {
+      this.prompt.setText(this.touchControls ? '' : 'WASD or arrows  \u00b7  Move');
+    }
+  }
+
   private bindInput(): void {
     const keyboard = this.input.keyboard;
-    this.movementKeys = keyboard?.addKeys({ left: 'LEFT', right: 'RIGHT', a: 'A', d: 'D' }, true, false) as typeof this.movementKeys;
+    this.movementKeys = keyboard?.addKeys({
+      left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN', w: 'W', a: 'A', s: 'S', d: 'D',
+    }, true, false) as typeof this.movementKeys;
     const onInteract = (event: KeyboardEvent) => {
       if (!event.repeat) this.interact();
     };
@@ -149,56 +370,19 @@ export class MorningScene extends Phaser.Scene {
     });
   }
 
-  private addDirectionButton(caption: string, direction: Direction): Phaser.GameObjects.Container {
-    const control = button(this, 0, 0, 60, caption, undefined, 'secondary', 44);
-    control.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!this.paused) this.movementPointers.set(pointer.id, direction);
+  private createDirectionPad(): Phaser.GameObjects.Container {
+    const commands: [Direction, string, number, number][] = [
+      ['up', '\u2191', 0, -47], ['down', '\u2193', 0, 47],
+      ['left', '\u2190', -47, 0], ['right', '\u2192', 47, 0],
+    ];
+    const controls = commands.map(([direction, caption, x, y]) => {
+      const control = button(this, x, y, 45, caption, undefined, 'secondary', 45);
+      control.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (!this.paused) this.movementPointers.set(pointer.id, direction);
+      });
+      return control;
     });
-    return control;
-  }
-
-  private drawTargetCue(x: number, y: number, fill: number): Phaser.GameObjects.Graphics {
-    const art = this.add.graphics({ x, y });
-    art.fillStyle(palette.navy, 0.82).fillCircle(0, 0, 10);
-    art.fillStyle(fill).fillTriangle(-4, -2, 4, -2, 0, 4);
-    return art;
-  }
-
-  private target(): 'notebook' | 'door' | undefined {
-    if (!this.run.hasNotebook && Math.abs(this.character.x - room.notebook) <= sliceConfig.interactionDistance) {
-      return 'notebook';
-    }
-    if (Math.abs(this.character.x - room.door) <= sliceConfig.interactionDistance) return 'door';
-  }
-
-  private interact(): void {
-    if (this.paused || this.run.outcome) return;
-    this.tick();
-    if (this.finishIfOver()) return;
-    const target = this.target();
-    if (target === 'notebook') {
-      this.run.collectNotebook();
-      this.notebook.setVisible(false);
-      this.notebookCue.setVisible(false);
-      this.doorCue.setVisible(true);
-    }
-    if (target === 'door') this.run.leave();
-    if (!this.finishIfOver()) this.updateHud();
-  }
-
-  private updateHud(): void {
-    this.timer.setText(`0:${String(Math.ceil(this.run.remainingMs / 1000)).padStart(2, '0')}`);
-    if (!this.timerUrgent && this.run.remainingMs <= 5000) {
-      this.timerUrgent = true;
-      this.timer.setColor('#f3be84');
-    }
-    this.objective.setText(this.run.hasNotebook ? 'Head to the door' : 'Find your notebook');
-    const target = this.target();
-
-    if (target === 'notebook') this.prompt.setText(this.touchControls ? 'Pick up notebook' : 'E  ·  Pick up notebook');
-    else if (target === 'door' && this.run.hasNotebook) this.prompt.setText(this.touchControls ? 'Open the door' : 'E  ·  Open the door');
-    else if (target === 'door') this.prompt.setText('Find your notebook first.');
-    else this.prompt.setText(this.touchControls ? '' : 'A / D or ← / →  ·  Move');
+    return this.add.container(0, 0, controls);
   }
 
   private pause(): void {
@@ -224,8 +408,9 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private finishIfOver(): boolean {
-    if (!this.run.outcome) return false;
-    this.scene.start('results', { outcome: this.run.outcome, remainingMs: this.run.remainingMs });
+    const result = this.run.result();
+    if (!result) return false;
+    this.scene.start('results', result);
     return true;
   }
 }

@@ -1,5 +1,5 @@
 ﻿import Phaser from 'phaser';
-import type { Outcome } from '../core/run';
+import { essentialItems, type RunResult } from '../core/run';
 import { button, characterArt, label, palette, panel } from './visuals';
 import { fitLayout } from './viewport';
 
@@ -58,7 +58,7 @@ export class MenuScene extends Phaser.Scene {
     const title = label(this, 0, 0, 'SNOOPOP', 76, palette.cream, true).setLetterSpacing(1);
     const tagline = label(this, 0, 0, 'Sleep. Snooze. Scramble.', 22, palette.amber);
     const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('morning'));
-    const hint = label(this, 0, 0, 'Grab your notebook and get out the door.', 17, palette.muted);
+    const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
       const titleY = portrait ? 142 : 185;
@@ -77,16 +77,22 @@ export class ResultsScene extends Phaser.Scene {
     super('results');
   }
 
-  create({ outcome, remainingMs }: { outcome: Outcome; remainingMs: number }): void {
+  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted }: RunResult): void {
     const success = outcome === 'ready';
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
-    const title = label(this, 0, 0, success ? 'Out the Door!' : 'Late Again!', 55, success ? palette.mint : palette.amber, true);
-    const detail = label(
-      this, 0, 0,
-      success ? `Notebook in hand, ${Math.ceil(remainingMs / 1000)} seconds to spare.` : 'The clock won this round.',
-      18, palette.muted,
-    );
+    const titles = { ready: 'Out the Door!', forgotten: 'Forgot Something!', late: 'Late Again!' };
+    const title = label(this, 0, 0, titles[outcome], 49, success ? palette.mint : palette.amber, true);
+    const checklist = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);
+    const details = {
+      ready: `All essentials ready with ${Math.ceil(remainingMs / 1000)}s to spare.`,
+      forgotten: `Still needed · ${checklist.join(', ')}`,
+      late: 'The clock won this round.',
+    };
+    const detail = label(this, 0, 0, details[outcome], 18, palette.muted).setWordWrapWidth(440).setAlign('center');
+    const extras = activitiesCompleted > 0
+      ? label(this, 0, 0, `Optional tasks done · ${activitiesCompleted}`, 16, palette.muted)
+      : undefined;
     const retry = button(this, 0, 0, 144, 'Retry', () => this.scene.start('morning'));
     const menu = button(this, 0, 0, 144, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     fitLayout(this, (width, height) => {
@@ -95,9 +101,10 @@ export class ResultsScene extends Phaser.Scene {
       badge.setPosition(x, y - 113);
       hero.setPosition(x, y - 57);
       title.setPosition(x, y + 45);
-      detail.setPosition(x, y + 99);
-      retry.setPosition(x - 80, y + 166);
-      menu.setPosition(x + 80, y + 166);
+      detail.setPosition(x, y + 94);
+      extras?.setPosition(x, y + 129);
+      retry.setPosition(x - 80, y + 174);
+      menu.setPosition(x + 80, y + 174);
     });
     this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('morning'));
     this.input.keyboard?.once('keydown-ESC', () => this.scene.start('menu'));
