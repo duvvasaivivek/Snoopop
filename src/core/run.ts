@@ -139,7 +139,7 @@ export class Run {
     if (!this.outcome) this.activities.add(activity);
   }
 
-  leave(): void {
+  arrive(): void {
     if (!this.outcome) this.outcome = requiredItems.every(item => this.itemReady(item)) ? 'ready' : 'forgotten';
   }
 

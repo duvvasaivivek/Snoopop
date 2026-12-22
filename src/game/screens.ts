@@ -106,13 +106,13 @@ export class ResultsScene extends Phaser.Scene {
     playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
-    const titles = { ready: 'Out the Door!', forgotten: 'Forgot Something!', late: 'Late Again!' };
+    const titles = { ready: 'Caught the Bus!', forgotten: 'Forgot Something!', late: 'Late Again!' };
     const title = label(this, 0, 0, titles[outcome], 49, success ? palette.mint : palette.amber, true);
     const checklist = missing.map(item => item === 'notebook' && looseNotebook ? 'pack the notebook' : essentialItems[item]);
     const details = {
       ready: `All essentials ready with ${Math.ceil(remainingMs / 1000)}s to spare.`,
       forgotten: `Still needed · ${checklist.join(', ')}`,
-      late: 'The clock won this round.',
+      late: 'The bus left without you.',
     };
     const detail = label(this, 0, 0, details[outcome], 18, palette.muted).setWordWrapWidth(440).setAlign('center');
     const extras = label(this, 0, 0, `Prep ${preparedCount}  ·  Snoozes ${snoozes}  ·  Extras ${activitiesCompleted}`, 16, palette.muted);
