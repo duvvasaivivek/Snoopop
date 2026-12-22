@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { AlarmScene, NightScene, PrologueScene } from './game/bedtime';
 import { MorningScene } from './game/morning';
 import { MenuScene, ResultsScene } from './game/screens';
 import { LANDSCAPE, PORTRAIT, RENDER_SCALE } from './game/viewport';
@@ -18,7 +19,7 @@ const game = new Phaser.Game({
     height: stage.height * RENDER_SCALE,
   },
   input: { activePointers: 3 },
-  scene: [MenuScene, MorningScene, ResultsScene],
+  scene: [MenuScene, PrologueScene, NightScene, AlarmScene, MorningScene, ResultsScene],
 });
 
 const resize = () => {

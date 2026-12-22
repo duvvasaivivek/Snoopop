@@ -1,5 +1,7 @@
 ﻿import type { Activity, EssentialItem } from './run';
 
+import type { SetupTask } from './run';
+
 export type RoomId = 'bedroom' | 'bathroom' | 'kitchen' | 'entrance';
 export type Point = { x: number; y: number };
 
@@ -10,6 +12,7 @@ export type Spot = {
 } & (
   | { kind: 'item'; id: EssentialItem }
   | { kind: 'activity'; id: Activity; done: string }
+  | { kind: 'setup'; id: SetupTask; done: string }
 );
 
 export interface Door {
@@ -65,6 +68,7 @@ export const house: Record<RoomId, Room> = {
       { kind: 'activity', id: 'phone', at: point(396, 271), prop: point(397, 205), prompt: 'Grab phone', done: 'Phone pocketed' },
       { kind: 'item', id: 'notebook', at: point(551, 222), prop: point(549, 146), prompt: 'Pick up notebook' },
       { kind: 'item', id: 'idCard', at: point(611, 367), prop: point(609, 304), prompt: 'Pick up college ID' },
+      { kind: 'setup', id: 'clothes', at: point(611, 367), prop: point(609, 304), prompt: 'Search the dresser', done: 'College ID uncovered' },
     ],
   },
   bathroom: {
@@ -81,6 +85,7 @@ export const house: Record<RoomId, Room> = {
     ],
     spots: [
       { kind: 'activity', id: 'brush', at: point(340, 233), prop: point(370, 150), prompt: 'Brush teeth', done: 'Teeth brushed' },
+      { kind: 'setup', id: 'spareShoe', at: point(426, 345), prop: point(414, 329), prompt: 'Find the missing shoe', done: 'Missing shoe found' },
     ],
   },
   kitchen: {
@@ -121,6 +126,8 @@ export const house: Record<RoomId, Room> = {
     ],
   },
 };
+
+export const preparedKeys: Pick<Spot, 'at' | 'prop'> = { at: point(538, 380), prop: point(549, 397) };
 
 const playerRadius = 12;
 

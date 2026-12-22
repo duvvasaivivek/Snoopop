@@ -3,18 +3,20 @@ import { essentialItems, type RunResult } from '../core/run';
 import { button, characterArt, label, palette, panel } from './visuals';
 import { fitLayout } from './viewport';
 
-function nightIllustration(scene: Phaser.Scene): Phaser.GameObjects.Container {
+export function bedroomVignette(scene: Phaser.Scene, stage: 'night' | 'prep' | 'dawn' = 'night') {
+  const dawn = stage === 'dawn';
+  const preparing = stage === 'prep';
   const frame = panel(scene, 416, 300, 0x293e4a, 0x46626c, 22);
   const room = scene.add.graphics();
-  room.fillStyle(0x344c56).fillRoundedRect(-182, -119, 364, 233, 12);
+  room.fillStyle(dawn ? 0xa97569 : 0x344c56).fillRoundedRect(-182, -119, 364, 233, 12);
   room.lineStyle(1, 0x41606a);
   for (let x = -163; x <= 175; x += 24) room.lineBetween(x, -111, x, 91);
   room.fillStyle(0x2a3e48).fillRoundedRect(-182, 91, 364, 32, 10);
 
   room.fillStyle(0x759094).fillRoundedRect(29, -103, 115, 112, 10);
-  room.fillStyle(0x192e40).fillRoundedRect(35, -97, 103, 100, 7);
+  room.fillStyle(dawn ? 0xeeb388 : 0x192e40).fillRoundedRect(35, -97, 103, 100, 7);
   room.fillStyle(0xffdfa4).fillCircle(98, -65, 19);
-  room.fillStyle(0x192e40).fillCircle(105, -72, 16);
+  if (!dawn) room.fillStyle(0x192e40).fillCircle(105, -72, 16);
   room.fillStyle(0xffdfa4).fillCircle(56, -76, 2).fillCircle(69, -43, 1.5).fillCircle(114, -26, 2);
   room.fillStyle(0x759094).fillRect(82, -96, 4, 100).fillRect(35, -48, 103, 4);
   room.fillRoundedRect(23, 3, 127, 8, 3);
@@ -34,7 +36,9 @@ function nightIllustration(scene: Phaser.Scene): Phaser.GameObjects.Container {
   room.fillStyle(0x5c4448).fillRoundedRect(123, 37, 22, 12, 3);
   room.lineStyle(1.5, 0xffdfa4).lineBetween(126, 44, 132, 44).lineBetween(135, 44, 141, 44);
 
-  const sleeper = characterArt(scene, -45, 63, 'sleeping').setRotation(-0.88).setScale(0.9);
+  const expressions = dawn ? (['sleeping', 'worried', 'awake', 'happy'] as const) : (['sleeping'] as const);
+  const reactions = expressions.map((expression, index) => characterArt(scene, -45, 63, expression)
+    .setRotation(-0.88 + 0.14 * index).setScale(0.9).setVisible(!preparing && index === 0));
   const quilt = scene.add.graphics();
   quilt.fillStyle(0x25484b).fillRoundedRect(-75, 28, 167, 43, 12);
   quilt.fillStyle(0x5b8c83).fillRoundedRect(-72, 25, 163, 38, 11);
@@ -43,9 +47,26 @@ function nightIllustration(scene: Phaser.Scene): Phaser.GameObjects.Container {
   for (let x = -51; x < 85; x += 16) quilt.lineBetween(x, 29, x - 5, 59);
   quilt.lineBetween(-62, 46, 88, 46);
   const snooze = label(scene, -160, -44, 'z z', 18, palette.mint, true).setRotation(-0.22);
-  snooze.setAlpha(0.8);
+  snooze.setAlpha(0.8).setVisible(!preparing);
   scene.tweens.add({ targets: snooze, y: -52, alpha: 0.4, duration: 1350, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-  return scene.add.container(0, 0, [frame, room, sleeper, quilt, snooze]);
+  const ring = scene.add.graphics({ x: 134, y: 42 }).setVisible(dawn);
+  ring.lineStyle(2, 0xffdc9f).beginPath().arc(0, 0, 25, -1.3, -0.35).strokePath();
+  ring.lineStyle(2, 0xffdc9f).beginPath().arc(0, 0, 26, -2.8, -1.86).strokePath();
+  if (dawn) scene.tweens.add({ targets: ring, alpha: 0.15, scale: 1.35, duration: 330, yoyo: true, repeat: -1 });
+  const view = scene.add.container(0, 0, [frame, room, ...reactions, quilt, snooze, ring]);
+  if (preparing) {
+    const papers = scene.add.graphics();
+    papers.fillStyle(0xf0dbb5).fillRoundedRect(-53, 34, 44, 23, 3);
+    papers.lineStyle(1, 0xa87765).lineBetween(-47, 40, -16, 40).lineBetween(-47, 46, -26, 46);
+    view.add([papers, characterArt(scene, 21, 104).setScale(0.86)]);
+  }
+  return {
+    view,
+    react(count: number) {
+      reactions.forEach((character, index) => character.setVisible(index === Math.min(count, reactions.length - 1)));
+      snooze.setVisible(count === 0);
+    },
+  };
 }
 
 export class MenuScene extends Phaser.Scene {
@@ -54,10 +75,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
-    const illustration = nightIllustration(this);
+    const illustration = bedroomVignette(this).view;
     const title = label(this, 0, 0, 'SNOOPOP', 76, palette.cream, true).setLetterSpacing(1);
     const tagline = label(this, 0, 0, 'Sleep. Snooze. Scramble.', 22, palette.amber);
-    const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('morning'));
+    const play = button(this, 0, 0, 164, 'Play', () => this.scene.start('prologue'));
     const hint = label(this, 0, 0, 'Grab your college gear and get out the door.', 17, palette.muted);
     fitLayout(this, (width, height, portrait) => {
       const center = portrait ? width / 2 : 250;
@@ -68,7 +89,7 @@ export class MenuScene extends Phaser.Scene {
       play.setPosition(center, portrait ? 586 : 323);
       hint.setPosition(center, portrait ? 638 : 382);
     });
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('morning'));
+    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('prologue'));
   }
 }
 
@@ -77,7 +98,7 @@ export class ResultsScene extends Phaser.Scene {
     super('results');
   }
 
-  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted }: RunResult): void {
+  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes }: RunResult): void {
     const success = outcome === 'ready';
     const badge = sceneBadge(this, success);
     const hero = characterArt(this, 0, 0, success ? 'happy' : 'worried').setScale(1.28);
@@ -90,10 +111,8 @@ export class ResultsScene extends Phaser.Scene {
       late: 'The clock won this round.',
     };
     const detail = label(this, 0, 0, details[outcome], 18, palette.muted).setWordWrapWidth(440).setAlign('center');
-    const extras = activitiesCompleted > 0
-      ? label(this, 0, 0, `Optional tasks done · ${activitiesCompleted}`, 16, palette.muted)
-      : undefined;
-    const retry = button(this, 0, 0, 144, 'Retry', () => this.scene.start('morning'));
+    const extras = label(this, 0, 0, `Prep ${preparedCount}  ·  Snoozes ${snoozes}  ·  Extras ${activitiesCompleted}`, 16, palette.muted);
+    const retry = button(this, 0, 0, 144, 'Retry', () => this.scene.start('night'));
     const menu = button(this, 0, 0, 144, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     fitLayout(this, (width, height) => {
       const x = width / 2;
@@ -102,11 +121,11 @@ export class ResultsScene extends Phaser.Scene {
       hero.setPosition(x, y - 57);
       title.setPosition(x, y + 45);
       detail.setPosition(x, y + 94);
-      extras?.setPosition(x, y + 129);
+      extras.setPosition(x, y + 129);
       retry.setPosition(x - 80, y + 174);
       menu.setPosition(x + 80, y + 174);
     });
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('morning'));
+    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('night'));
     this.input.keyboard?.once('keydown-ESC', () => this.scene.start('menu'));
   }
 }

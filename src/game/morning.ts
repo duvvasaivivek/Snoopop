@@ -1,7 +1,9 @@
 ﻿import Phaser from 'phaser';
-import { canStand, doorToward, house, morningSpawn, type Door, type Point, type RoomId, type Spot } from '../core/house';
-import { morningConfig, requiredItems, Run, type EssentialItem } from '../core/run';
+import { canStand, doorToward, house, morningSpawn, preparedKeys, type Door, type Point, type RoomId, type Spot } from '../core/house';
+import { essentialItems, formatClock, morningConfig, requiredItems, Run, startingEnergy, wakeMinute, type EssentialItem, type MorningStart } from '../core/run';
+import { phaseBriefing } from './briefing';
 import { doorArt, furnish, houseMap, prepareRooms, propArt, roomGround, ROOM_HEIGHT, ROOM_WIDTH } from './houseArt';
+import { eventNotice } from './notice';
 import { button, characterArt, label, palette, panel } from './visuals';
 import { fitLayout } from './viewport';
 
@@ -13,14 +15,10 @@ const inventoryLabels: Record<EssentialItem, string> = {
 };
 const taskOrder: EssentialItem[] = ['backpack', 'notebook', 'idCard', 'shoes'];
 
-function formatClock(minute: number): string {
-  return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')} AM`;
-}
-
 type Direction = 'left' | 'right' | 'up' | 'down';
 type Target = Spot | { kind: 'door'; door: Door; at: Point; prompt: string }
   | { kind: 'pack'; at: Point; prop: Point; prompt: string };
-type RoomTarget = { target: Target; cue: Phaser.GameObjects.Graphics; prop?: Phaser.GameObjects.Graphics };
+type RoomTarget = { target: Target; cue: Phaser.GameObjects.Graphics; prop?: Phaser.GameObjects.Graphics; loneShoe?: Phaser.GameObjects.Graphics };
 
 export class MorningScene extends Phaser.Scene {
   private run!: Run;
@@ -34,6 +32,9 @@ export class MorningScene extends Phaser.Scene {
   private roomTargets: RoomTarget[] = [];
   private timer!: Phaser.GameObjects.Text;
   private gameClock!: Phaser.GameObjects.Text;
+  private energyFill!: Phaser.GameObjects.Rectangle;
+  private notice!: ReturnType<typeof eventNotice>;
+  private briefing!: ReturnType<typeof phaseBriefing>;
   private prompt!: Phaser.GameObjects.Text;
   private actionBox!: Phaser.GameObjects.Container;
   private instructions!: Phaser.GameObjects.Container;
@@ -48,25 +49,29 @@ export class MorningScene extends Phaser.Scene {
     state: Phaser.GameObjects.Text;
   }> = [];
   private pauseOverlay!: Phaser.GameObjects.Container;
-  private movementKeys?: Record<Direction | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
+  private movementKeys?: Record<Direction | 'w' | 'a' | 's' | 'd' | 'sprint', Phaser.Input.Keyboard.Key>;
   private readonly movementPointers = new Map<number, Direction>();
   private paused = false;
   private touchControls = false;
+  private sprintPointer?: number;
   private timerUrgent = false;
-  private feedback = '';
-  private feedbackUntil = 0;
+  private phoneWarning = false;
+  private portrait = false;
+  private readonly visitedRooms = new Set<RoomId>();
   private lastTick = 0;
 
   constructor() {
     super('morning');
   }
 
-  create(): void {
-    this.run = new Run();
+  create({ preparation = [], snoozes = 0 }: Partial<MorningStart> = {}): void {
+    this.run = new Run({ preparation, snoozes });
     this.paused = false;
     this.timerUrgent = false;
-    this.feedback = '';
-    this.feedbackUntil = 0;
+    this.phoneWarning = false;
+    this.sprintPointer = undefined;
+    this.visitedRooms.clear();
+    this.visitedRooms.add('bedroom');
     this.touchControls = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
     prepareRooms(this);
 
@@ -85,6 +90,9 @@ export class MorningScene extends Phaser.Scene {
     this.timer = label(this, 8, -7, '', 18, palette.cream, true);
     this.gameClock = label(this, 8, 10, '', 11, palette.muted);
     const clock = this.add.container(0, 0, [clockPlate, clockIcon.setX(-29), this.timer, this.gameClock]);
+    this.energyFill = this.add.rectangle(-29, 8, 58, 4, palette.mint).setOrigin(0, 0.5);
+    const energy = this.add.container(0, 0, [panel(this, 79, 33), label(this, 0, -4, 'Energy', 12, palette.muted),
+      this.add.rectangle(0, 8, 58, 4, 0x40545b), this.energyFill]);
     this.inventory = this.createInventory();
     const pause = button(this, 0, 0, 73, 'Pause', () => this.pause(), 'secondary', 34);
 
@@ -98,15 +106,31 @@ export class MorningScene extends Phaser.Scene {
     this.instructions = this.add.container(0, 0, [
       panel(this, 218, 53, palette.panel, palette.line, 8),
       label(this, 0, -10, this.touchControls ? 'D-pad · Move' : 'WASD or arrows · Move', 14),
-      label(this, 0, 10, this.touchControls ? 'Interact · Use nearby target' : 'E · Interact    Esc · Pause', 14),
+      label(this, 0, 10, this.touchControls ? 'Hold Sprint · Use energy' : 'E · Interact    Shift · Sprint', 14),
     ]).setVisible(false);
     const pad = this.touchControls ? this.createDirectionPad() : undefined;
     this.interactButton = this.touchControls ? button(this, 0, 0, 105, 'Interact', () => this.interact(), 'primary', 44) : undefined;
+    const sprint = this.touchControls ? button(this, 0, 0, 76, 'Sprint', undefined, 'secondary', 38) : undefined;
+    sprint?.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.paused && !this.briefing.open) this.sprintPointer = pointer.id;
+    });
+    this.notice = eventNotice(this, 218);
     this.pauseOverlay = this.createPauseOverlay();
+    this.briefing = phaseBriefing(this, {
+      title: 'Morning Rush',
+      budget: `${formatClock(wakeMinute(this.run.snoozes))} · ${this.run.remainingMs / 1000} seconds to leave`,
+      description: 'Finish the gear checklist, then use the front door. Follow the gold marker to your next task.',
+      action: 'Start rush',
+    }, () => {
+      this.clearMovement();
+      this.lastTick = performance.now();
+      this.notice.show('Morning Rush', `${preparation.length} prepared · ${this.run.snoozes} snoozed`);
+    });
 
     const shade = this.pauseOverlay.getAt(0) as Phaser.GameObjects.Rectangle;
     const card = this.pauseOverlay.getAt(1) as Phaser.GameObjects.Container;
     fitLayout(this, (width, height, portrait) => {
+      this.portrait = portrait;
       const margin = portrait ? 20 : 24;
       const scale = portrait ? (width - margin * 2) / ROOM_WIDTH : (height - 119) / ROOM_HEIGHT;
       const fieldY = portrait ? 244 : 78;
@@ -116,6 +140,7 @@ export class MorningScene extends Phaser.Scene {
       this.roomName.setPosition(portrait ? 130 : 106, portrait ? 221 : 123);
       this.map.view.setPosition(width - (portrait ? 115 : 92), portrait ? 221 : 169).setScale(portrait ? 0.65 : 0.74);
       clock.setPosition(margin + 46, portrait ? 47 : 25);
+      energy.setPosition(portrait ? width / 2 : width - 163, portrait ? 47 : 25);
       pause.setPosition(width - margin - 36.5, portrait ? 47 : 25);
       this.inventory.setPosition(width / 2, portrait ? 89 : 25).setScale(0.89);
       mission.setPosition(width / 2, portrait ? 150 : 76);
@@ -123,10 +148,13 @@ export class MorningScene extends Phaser.Scene {
       const controlsY = portrait ? height - 101 : height - 91;
       pad?.setPosition(portrait ? 105 : 88, controlsY);
       this.interactButton?.setPosition(width - margin - 57, controlsY);
+      sprint?.setPosition(width - margin - 57, controlsY - 48);
       controls.setPosition(width - margin - 41, portrait ? height - 42 : height - 20);
       this.instructions.setPosition(portrait ? width / 2 + 22 : width - (this.touchControls ? 255 : 139), portrait ? 620 : height - 67);
+      this.notice.view.setPosition(portrait ? 130 : width - 116, portrait ? 221 : 256);
       shade.setSize(width, height).input?.hitArea.setSize(width, height);
       card.setPosition(width / 2, height / 2);
+      this.briefing.layout(width, height);
     });
 
     this.bindInput();
@@ -138,7 +166,7 @@ export class MorningScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
-    if (this.paused || this.run.outcome) return;
+    if (this.briefing.open || this.paused || this.run.outcome) return;
     this.tick();
     if (this.finishIfOver()) return;
 
@@ -149,8 +177,11 @@ export class MorningScene extends Phaser.Scene {
     const dy = Number(keys?.down.isDown || keys?.s.isDown || touch.includes('down'))
       - Number(keys?.up.isDown || keys?.w.isDown || touch.includes('up'));
     let moving = false;
+    const stepMs = Math.min(delta, 50);
+    const sprinting = this.run.energy > 0 && (keys?.sprint.isDown || this.sprintPointer !== undefined);
     if (dx || dy) {
-      const distance = morningConfig.walkSpeed * Math.min(delta, 50) / (1000 * Math.hypot(dx, dy));
+      const speed = morningConfig.walkSpeed * (sprinting ? morningConfig.sprintMultiplier : 1);
+      const distance = speed * stepMs / (1000 * Math.hypot(dx, dy));
       const room = house[this.room];
       const x = this.character.x + dx * distance;
       const y = this.character.y + dy * distance;
@@ -165,6 +196,10 @@ export class MorningScene extends Phaser.Scene {
         moving = true;
       }
       if (dx) this.avatar.scaleX = Math.sign(dx) * this.avatar.scaleY;
+    }
+    if (moving && sprinting) {
+      this.run.consumeEnergy(stepMs);
+      if (this.run.energy === 0) this.notice.show('Sprint energy used up');
     }
     this.avatar.y = moving ? -Math.abs(Math.sin(time / 61)) * 3 : 0;
     this.updateHud();
@@ -181,7 +216,7 @@ export class MorningScene extends Phaser.Scene {
     const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
     const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
     const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
-    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.restart(), 'secondary');
+    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night'), 'secondary');
     const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     const card = this.add.container(0, 0, [modal, heading, resume, restart, menu]);
     return this.add.container(0, 0, [shade, card]).setVisible(false);
@@ -226,7 +261,9 @@ export class MorningScene extends Phaser.Scene {
     this.furnitureLayer.add(this.character);
     this.roomLayer.add(layout.doors.map(door => doorArt(this, door)));
 
-    const targets: Target[] = [...layout.spots];
+    const targets: Target[] = layout.spots.map(spot => spot.kind === 'activity' && spot.id === 'keys' && this.run.prepared('keys')
+      ? { ...spot, ...preparedKeys }
+      : spot);
     for (const door of layout.doors) {
       const prompt = door.to === 'outside' ? 'Leave the house' : `Go to ${house[door.to].name.toLowerCase()}`;
       targets.push({ kind: 'door', door, at: door.at, prompt });
@@ -236,6 +273,7 @@ export class MorningScene extends Phaser.Scene {
 
     this.roomTargets = targets.map(target => {
       let prop: Phaser.GameObjects.Graphics | undefined;
+      let loneShoe: Phaser.GameObjects.Graphics | undefined;
       let cue: Phaser.GameObjects.Graphics;
       if (target.kind === 'door') {
         cue = this.add.graphics(target.at).setDepth(target.at.y - 15);
@@ -250,13 +288,17 @@ export class MorningScene extends Phaser.Scene {
             x >= fixture.x && x <= fixture.x + fixture.w && y >= fixture.y && y <= fixture.y + fixture.h);
           prop = propArt(this, x, y, target.id).setDepth((surface ? surface.y + surface.h : y) + 0.3);
           this.furnitureLayer.add(prop);
+          if (target.kind === 'item' && target.id === 'shoes') {
+            loneShoe = propArt(this, x, y, 'spareShoe').setDepth(prop.depth);
+            this.furnitureLayer.add(loneShoe);
+          }
         }
         cue = this.add.graphics({ x, y: y - 35 }).setDepth(ROOM_HEIGHT);
         cue.fillStyle(palette.navy, 0.92).fillCircle(0, 0, 9);
         cue.fillStyle(target.kind === 'activity' ? palette.mint : palette.amber).fillTriangle(-4, -2, 4, -2, 0, 4);
       }
       this.furnitureLayer.add(cue);
-      return { target, prop, cue };
+      return { target, prop, cue, loneShoe };
     });
     this.objectiveRing = this.add.graphics().setDepth(ROOM_HEIGHT + 1);
     this.objectiveRing.lineStyle(2, 0xffd48f).strokeCircle(0, 0, 15);
@@ -266,19 +308,21 @@ export class MorningScene extends Phaser.Scene {
 
   private available(target: Target): boolean {
     switch (target.kind) {
-      case 'item': return !this.run.has(target.id);
+      case 'item': return !this.run.has(target.id) && !this.run.blockingSetup(target.id);
       case 'activity': return !this.run.completed(target.id);
+      case 'setup': return !this.run.setupComplete(target.id);
       case 'pack': return this.run.canPackNotebook();
       default: return true;
     }
   }
 
   private refreshRoomTargets(): void {
-    for (const { target, prop, cue } of this.roomTargets) {
+    for (const { target, prop, cue, loneShoe } of this.roomTargets) {
       const visible = this.available(target);
       cue.setVisible(visible);
       const station = target.kind === 'activity' && (target.id === 'breakfast' || target.id === 'brush');
       prop?.setVisible(visible || station);
+      loneShoe?.setVisible(!this.run.setupComplete('spareShoe'));
     }
   }
 
@@ -297,7 +341,7 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private interact(): void {
-    if (this.paused || this.run.outcome) return;
+    if (this.briefing.open || this.paused || this.run.outcome) return;
     this.tick();
     if (this.finishIfOver()) return;
 
@@ -306,15 +350,19 @@ export class MorningScene extends Phaser.Scene {
     switch (target.kind) {
       case 'item':
         this.run.collect(target.id);
-        this.showFeedback(target.id === 'notebook' ? 'Notebook picked up' : 'Item collected');
+        this.notice.show(target.id === 'shoes' ? 'Matching shoes on' : `${essentialItems[target.id]} picked up`);
         break;
       case 'activity':
         this.run.complete(target.id);
-        this.showFeedback(target.done);
+        this.notice.show(target.done, target.id === 'phone' && this.run.prepared('phone') ? 'Departure reminder enabled' : undefined);
+        break;
+      case 'setup':
+        this.run.completeSetup(target.id);
+        this.notice.show(target.done, target.id === 'spareShoe' ? 'Your pair is ready at the entrance' : undefined);
         break;
       case 'pack':
         this.run.packNotebook();
-        this.showFeedback('Notebook packed');
+        this.notice.show('Notebook packed');
         break;
       case 'door': {
         const destination = target.door.to;
@@ -325,7 +373,10 @@ export class MorningScene extends Phaser.Scene {
           if (entry) {
             this.showRoom(destination, entry.arrival);
             this.cameras.main.fadeFrom(140, 23, 37, 46, true);
-            this.feedbackUntil = 0;
+            if (!this.visitedRooms.has(destination)) {
+              this.visitedRooms.add(destination);
+              this.notice.show(`Entered the ${house[destination].name.toLowerCase()}`);
+            }
           }
         }
         break;
@@ -339,12 +390,17 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private refreshObjective(): void {
-    const tasks = taskOrder.filter(item => !this.run.itemReady(item));
-    const roomFor = (item: EssentialItem): RoomId => item === 'shoes' ? 'entrance' : 'bedroom';
-    const item = tasks.find(task => roomFor(task) === this.room) ?? tasks[0];
-    const destination = item ? roomFor(item) : 'entrance';
+    const tasks = taskOrder.filter(item => !this.run.itemReady(item)).map(item => {
+      const setup = this.run.blockingSetup(item);
+      const room: RoomId = setup === 'spareShoe' ? 'bathroom' : item === 'shoes' ? 'entrance' : 'bedroom';
+      return { item, setup, room };
+    });
+    const task = tasks.find(task => task.room === this.room) ?? tasks[0];
+    const item = task?.item;
+    const destination = task?.room ?? 'entrance';
     const packing = item === 'notebook' && this.run.canPackNotebook();
-    const pickup = house[destination].spots.find(spot => spot.kind === 'item' && spot.id === item);
+    const pickup = house[destination].spots.find(spot => task?.setup ? spot.kind === 'setup' && spot.id === task.setup
+      : spot.kind === 'item' && spot.id === item);
     const step = packing ? 'Pack the notebook' : pickup?.prompt ?? 'Head out the front door';
     this.nextStep.setText(destination === this.room ? step : `${house[destination].name} · ${step}`);
 
@@ -354,15 +410,11 @@ export class MorningScene extends Phaser.Scene {
     } else {
       this.priority = this.roomTargets.find(({ target }) => packing
         ? target.kind === 'pack'
-        : item ? target.kind === 'item' && target.id === item : target.kind === 'door' && target.door.to === 'outside');
+        : task?.setup ? target.kind === 'setup' && target.id === task.setup
+          : item ? target.kind === 'item' && target.id === item : target.kind === 'door' && target.door.to === 'outside');
     }
     this.objectiveRing.setVisible(Boolean(this.priority));
     if (this.priority) this.objectiveRing.setPosition(this.priority.cue.x, this.priority.cue.y);
-  }
-
-  private showFeedback(message: string): void {
-    this.feedback = message;
-    this.feedbackUntil = this.time.now + 1300;
   }
 
   private updateHud(): void {
@@ -370,10 +422,17 @@ export class MorningScene extends Phaser.Scene {
     this.timer.setText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
     const minute = morningConfig.departureMinute - Math.ceil(this.run.remainingMs / morningConfig.millisecondsPerMinute);
     this.gameClock.setText(formatClock(minute));
+    this.energyFill.setScale(this.run.energy / startingEnergy(morningConfig.maxSnoozes), 1);
+    if (!this.phoneWarning && seconds <= 30 && this.run.prepared('phone') && this.run.completed('phone')) {
+      this.phoneWarning = true;
+      this.notice.show('Ride reminder', `${seconds}s left to reach the front door`, true);
+    }
     if (!this.timerUrgent && seconds <= 10) {
       this.timerUrgent = true;
       this.timer.setColor('#f3be84');
+      this.notice.show('Almost out of time!', `The ride leaves at ${formatClock(morningConfig.departureMinute)}.`, true);
     }
+    this.roomName.setAlpha(this.portrait && this.notice.view.visible ? 0 : 1);
 
     const current = this.nearbyTarget();
     for (const view of this.roomTargets) {
@@ -387,8 +446,6 @@ export class MorningScene extends Phaser.Scene {
         ? 'Leave without essentials'
         : target.prompt;
       this.prompt.setText(this.touchControls ? message : `E  \u00b7  ${message}`);
-    } else if (this.feedbackUntil > this.time.now) {
-      this.prompt.setText(this.feedback);
     } else {
       this.prompt.setText('');
     }
@@ -396,13 +453,13 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private toggleInstructions(): void {
-    if (!this.paused) this.instructions.setVisible(!this.instructions.visible);
+    if (!this.briefing.open && !this.paused) this.instructions.setVisible(!this.instructions.visible);
   }
 
   private bindInput(): void {
     const keyboard = this.input.keyboard;
     this.movementKeys = keyboard?.addKeys({
-      left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN', w: 'W', a: 'A', s: 'S', d: 'D',
+      left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN', w: 'W', a: 'A', s: 'S', d: 'D', sprint: 'SHIFT',
     }, true, false) as typeof this.movementKeys;
     const onInteract = (event: KeyboardEvent) => {
       if (!event.repeat) this.interact();
@@ -415,11 +472,18 @@ export class MorningScene extends Phaser.Scene {
     const onHelp = (event: KeyboardEvent) => {
       if (!event.repeat) this.toggleInstructions();
     };
+    const onStart = (event: KeyboardEvent) => {
+      if (!event.repeat) this.briefing.begin();
+    };
     keyboard?.on('keydown-E', onInteract);
     keyboard?.on('keydown-ESC', onEscape);
     keyboard?.on('keydown-H', onHelp);
+    keyboard?.on('keydown-ENTER', onStart);
 
-    const releasePointer = (pointer: Phaser.Input.Pointer) => this.movementPointers.delete(pointer.id);
+    const releasePointer = (pointer: Phaser.Input.Pointer) => {
+      this.movementPointers.delete(pointer.id);
+      if (this.sprintPointer === pointer.id) this.sprintPointer = undefined;
+    };
     this.input.on('pointerup', releasePointer);
     this.input.on('pointerupoutside', releasePointer);
     this.game.events.on(Phaser.Core.Events.BLUR, this.pause, this);
@@ -428,6 +492,7 @@ export class MorningScene extends Phaser.Scene {
       keyboard?.off('keydown-E', onInteract);
       keyboard?.off('keydown-ESC', onEscape);
       keyboard?.off('keydown-H', onHelp);
+      keyboard?.off('keydown-ENTER', onStart);
       this.input.off('pointerup', releasePointer);
       this.input.off('pointerupoutside', releasePointer);
       this.game.events.off(Phaser.Core.Events.BLUR, this.pause, this);
@@ -444,7 +509,7 @@ export class MorningScene extends Phaser.Scene {
     const controls = commands.map(([direction, caption, x, y]) => {
       const control = button(this, x, y, 45, caption, undefined, 'secondary', 45);
       control.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        if (!this.paused) this.movementPointers.set(pointer.id, direction);
+        if (!this.briefing.open && !this.paused) this.movementPointers.set(pointer.id, direction);
       });
       return control;
     });
@@ -452,7 +517,7 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private pause(): void {
-    if (this.paused || this.run.outcome) return;
+    if (this.briefing.open || this.paused || this.run.outcome) return;
     this.tick();
     if (this.finishIfOver()) return;
     this.paused = true;
@@ -471,6 +536,7 @@ export class MorningScene extends Phaser.Scene {
   private clearMovement(): void {
     this.input.keyboard?.resetKeys();
     this.movementPointers.clear();
+    this.sprintPointer = undefined;
   }
 
   private finishIfOver(): boolean {

@@ -1,6 +1,6 @@
 ﻿import Phaser from 'phaser';
 import { house, type Door, type Fixture, type Point, type RoomId } from '../core/house';
-import type { Activity, EssentialItem } from '../core/run';
+import type { Activity, EssentialItem, SetupTask } from '../core/run';
 import { RENDER_SCALE } from './viewport';
 import { label, notebookArt, outlined, palette, panel } from './visuals';
 
@@ -269,7 +269,7 @@ export function houseMap(scene: Phaser.Scene): { view: Phaser.GameObjects.Contai
   };
 }
 
-export function propArt(scene: Phaser.Scene, x: number, y: number, prop: EssentialItem | Activity): Graphics {
+export function propArt(scene: Phaser.Scene, x: number, y: number, prop: EssentialItem | Activity | SetupTask): Graphics {
   if (prop === 'notebook') return notebookArt(scene, x, y);
   const art = scene.add.graphics({ x, y });
   switch (prop) {
@@ -290,6 +290,16 @@ export function propArt(scene: Phaser.Scene, x: number, y: number, prop: Essenti
       outlined(art, 2, -10, 21, 13, 0x577b80, 5);
       art.fillStyle(palette.cream).fillRoundedRect(-22, 2, 20, 5, 2).fillRoundedRect(3, 2, 20, 5, 2);
       art.lineStyle(2, palette.amber).lineBetween(-16, -4, -8, -4).lineBetween(8, -4, 16, -4);
+      break;
+    case 'spareShoe':
+      outlined(art, -14, -10, 28, 16, 0x577b80, 6);
+      art.fillStyle(palette.cream).fillRoundedRect(-13, 3, 26, 5, 2);
+      art.lineStyle(2, palette.amber).lineBetween(-7, -3, 4, -3);
+      break;
+    case 'clothes':
+      outlined(art, -22, -2, 43, 16, 0x668e86, 4);
+      outlined(art, -17, -12, 35, 15, 0xbf8170, 4);
+      art.lineStyle(2, 0xf1ba9b).lineBetween(-10, -7, 10, -7);
       break;
     case 'phone':
       outlined(art, -10, -16, 20, 32, 0x4c5b6c, 5);
