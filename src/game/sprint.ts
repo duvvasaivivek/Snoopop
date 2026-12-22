@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Run, morningConfig, startingEnergy } from '../core/run';
-import { courseLength, obstacles, SprintCourse } from '../core/sprint';
+import { SprintCourse } from '../core/sprint';
 import { playSound } from './audio';
 import { fitLayout } from './viewport';
 import { button, characterArt, label, palette, panel } from './visuals';
@@ -31,13 +31,13 @@ export class SprintScene extends Phaser.Scene {
   create({ run, lastTick }: { run: Run; lastTick: number }): void {
     this.run = run;
     this.lastTick = lastTick;
-    this.course = new SprintCourse();
+    this.course = new SprintCourse(run.director.scenario.disruption === 'moved-stop');
     this.paused = false;
     this.sprintPointer = undefined;
     this.art = this.add.graphics();
     this.hero = characterArt(this, runner, pavement).setScale(0.8);
     const track = this.add.container(0, 0, [this.art, this.hero]);
-    const title = label(this, 0, 0, 'Catch the bus', 27, palette.cream, true);
+    const title = label(this, 0, 0, this.course.detour ? 'Roadwork detour' : 'Catch the bus', 27, palette.cream, true);
     this.timer = label(this, 0, 0, '', 22, palette.amber, true);
     this.cue = label(this, 0, 0, '', 17, palette.cream, true);
     const progressTrack = panel(this, 220, 15);
@@ -105,7 +105,7 @@ export class SprintScene extends Phaser.Scene {
       playSound('blocked');
       this.cameras.main.shake(125, 0.004);
     }
-    if (this.course.distance >= courseLength) {
+    if (this.course.distance >= this.course.length) {
       this.run.arrive();
       return this.finish();
     }
@@ -172,10 +172,14 @@ export class SprintScene extends Phaser.Scene {
     for (let x = -(distance % 90); x < width; x += 90) {
       if (x + 42 > 0) art.lineBetween(Math.max(x, 0), 307, Math.min(x + 42, width), 307);
     }
-    for (const [index, obstacle] of obstacles.entries()) {
+    for (const [index, obstacle] of this.course.obstacles.entries()) {
       const x = runner + obstacle - distance;
       if (x < 28 || x > width - 28) continue;
-      if (index % 2 === 0) {
+      if (this.course.detour) {
+        art.fillStyle(0x9f604b).fillRoundedRect(x - 17, pavement - 4, 34, 6, 2);
+        art.fillStyle(0xf09a62).fillTriangle(x - 13, pavement - 4, x + 13, pavement - 4, x, pavement - 31);
+        art.fillStyle(0xffdfad).fillTriangle(x - 7, pavement - 16, x + 7, pavement - 16, x, pavement - 25);
+      } else if (index % 2 === 0) {
         art.fillStyle(0x6596a6).fillEllipse(x, pavement, 56, 18);
         art.lineStyle(2, 0xd1e0d4).lineBetween(x - 14, pavement - 2, x + 9, pavement - 2);
       } else {
@@ -183,7 +187,7 @@ export class SprintScene extends Phaser.Scene {
         art.lineStyle(2, 0xf0b787).strokeRect(x - 10, pavement - 24, 20, 20);
       }
     }
-    const bus = runner + courseLength - distance;
+    const bus = runner + this.course.length - distance;
     if (bus < width - 25) {
       art.fillStyle(0xd68655).fillRoundedRect(bus - 20, 172, Math.min(153, width - bus + 19), 82, 13);
       for (let x = bus; x < Math.min(width - 29, bus + 101); x += 33) art.fillStyle(0xe3d9b6).fillRoundedRect(x, 183, 26, 29, 5);
@@ -194,9 +198,9 @@ export class SprintScene extends Phaser.Scene {
       .setRotation(stumbleMs ? -0.21 : 0);
     const seconds = Math.ceil(this.run.remainingMs / 1000);
     this.timer.setText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
-    this.progress.setScale(Math.min(1, distance / courseLength), 1);
+    this.progress.setScale(Math.min(1, distance / this.course.length), 1);
     this.energy.setScale(this.run.energy / startingEnergy(morningConfig.maxSnoozes), 1);
-    const upcoming = obstacles.find(x => x >= distance + 19);
+    const upcoming = this.course.obstacles.find(x => x >= distance + 19);
     this.cue.setText(stumbleMs ? 'Stumbled · keep going' : upcoming && upcoming - distance < 165 ? 'Obstacle ahead · jump!' : '');
   }
 }

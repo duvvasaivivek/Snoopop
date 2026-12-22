@@ -1,5 +1,5 @@
 ﻿import Phaser from 'phaser';
-import { canStand, doorToward, house, morningSpawn, preparedKeys, type Door, type Point, type RoomId, type Spot } from '../core/house';
+import { canStand, doorToward, hallSpill, house, inHallSpill, morningSpawn, movedGear, preparedKeys, scenarioSpots, type Door, type Point, type RoomId, type Spot } from '../core/house';
 import { essentialItems, formatClock, morningConfig, requiredItems, Run, startingEnergy, wakeMinute, type EssentialItem, type MorningStart } from '../core/run';
 import { playSound } from './audio';
 import { openActivity, type MiniGame } from './activities';
@@ -61,6 +61,8 @@ export class MorningScene extends Phaser.Scene {
   private phoneWarning = false;
   private portrait = false;
   private readonly visitedRooms = new Set<RoomId>();
+  private readonly eventAlerts = new Set<string>();
+  private eventArt?: Phaser.GameObjects.Graphics | Phaser.GameObjects.Container;
   private lastTick = 0;
   private nextFootstep = 0;
   private wasSprinting = false;
@@ -70,8 +72,8 @@ export class MorningScene extends Phaser.Scene {
     super('morning');
   }
 
-  create({ preparation = [], snoozes = 0 }: Partial<MorningStart> = {}): void {
-    this.run = new Run({ preparation, snoozes });
+  create({ preparation = [], snoozes = 0, director }: Partial<MorningStart> = {}): void {
+    this.run = new Run({ preparation, snoozes, director });
     this.activity = undefined;
     this.paused = false;
     this.timerUrgent = false;
@@ -80,6 +82,7 @@ export class MorningScene extends Phaser.Scene {
     this.wasSprinting = false;
     this.sprintPointer = undefined;
     this.visitedRooms.clear();
+    this.eventAlerts.clear();
     this.visitedRooms.add('bedroom');
     this.touchControls = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
     prepareRooms(this);
@@ -195,7 +198,10 @@ export class MorningScene extends Phaser.Scene {
     const stepMs = Math.min(delta, 50);
     const sprinting = this.run.energy > 0 && (keys?.sprint.isDown || this.sprintPointer !== undefined);
     if (dx || dy) {
-      const speed = morningConfig.walkSpeed * (sprinting ? morningConfig.sprintMultiplier : 1);
+      const wet = this.room === 'entrance' && this.run.director.scenario.disruption === 'hall-spill'
+        && !this.run.setupComplete('hall-spill');
+      const inSpill = wet && inHallSpill(this.character.x, this.character.y);
+      const speed = morningConfig.walkSpeed * (sprinting ? morningConfig.sprintMultiplier : 1) * (inSpill ? 0.70 : 1);
       const distance = speed * stepMs / (1000 * Math.hypot(dx, dy));
       const room = house[this.room];
       const x = this.character.x + dx * distance;
@@ -211,6 +217,7 @@ export class MorningScene extends Phaser.Scene {
         moving = true;
       }
       if (dx) this.avatar.scaleX = Math.sign(dx) * this.avatar.scaleY;
+      if (moving && wet && inHallSpill(this.character.x, this.character.y)) this.run.crossSpill();
     }
     if (moving && sprinting) {
       if (!this.wasSprinting) playSound('sprint');
@@ -262,7 +269,7 @@ export class MorningScene extends Phaser.Scene {
     const modal = panel(this, 310, 306, palette.panel, palette.line, 18);
     const heading = label(this, 0, -101, 'Paused', 42, palette.cream, true);
     const resume = button(this, 0, -30, 182, 'Resume', () => this.resume());
-    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night'), 'secondary');
+    const restart = button(this, 0, 27, 182, 'Restart', () => this.scene.start('night', { retry: this.run.director }), 'secondary');
     const menu = button(this, 0, 84, 182, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     const sound = soundButton(this, 0, 129);
     const card = this.add.container(0, 0, [modal, heading, resume, restart, menu, sound]);
@@ -307,8 +314,9 @@ export class MorningScene extends Phaser.Scene {
     this.furnitureLayer.add(layout.fixtures.map(fixture => furnish(this, fixture)));
     this.furnitureLayer.add(this.character);
     this.roomLayer.add(layout.doors.map(door => doorArt(this, door)));
+    this.eventArt = this.drawDirectorEvent(room);
 
-    const targets: Target[] = layout.spots.map(spot => spot.kind === 'activity' && spot.id === 'keys' && this.run.prepared('keys')
+    const targets: Target[] = scenarioSpots(room, this.run.director.scenario).map(spot => spot.kind === 'activity' && spot.id === 'keys' && this.run.prepared('keys')
       ? { ...spot, ...preparedKeys }
       : spot);
     for (const door of layout.doors) {
@@ -356,10 +364,74 @@ export class MorningScene extends Phaser.Scene {
   private available(target: Target): boolean {
     switch (target.kind) {
       case 'item': return !this.run.has(target.id) && !this.run.blockingSetup(target.id);
-      case 'activity': return !this.run.completed(target.id);
+      case 'activity': return !this.run.completed(target.id) && !this.run.activityBlocker(target.id);
       case 'setup': return !this.run.setupComplete(target.id);
       case 'pack': return this.run.canPackNotebook();
       default: return true;
+    }
+  }
+
+  private drawDirectorEvent(room: RoomId): Phaser.GameObjects.Graphics | Phaser.GameObjects.Container | undefined {
+    const scenario = this.run.director.scenario;
+    const gear = movedGear(scenario);
+    if (room === 'bedroom' && gear && !this.run.has(gear.item)) {
+      const spot = house.bedroom.spots.find(spot => spot.kind === 'item' && spot.id === gear.item);
+      if (spot) {
+        const art = this.add.container(spot.prop.x, spot.prop.y - 27, [
+          panel(this, 143, 29, 0xffdf9b, 0xbd8657, 5),
+          label(this, 0, 0, `Note · ${house[gear.room].name}`, 15, palette.navy, true),
+        ]);
+        // The note sits above the original item surface.
+        this.furnitureLayer.add(art.setDepth(ROOM_HEIGHT - 2));
+        return art;
+      }
+    }
+    if (room !== 'entrance') return;
+    if (scenario.disruption === 'moved-stop') {
+      const sign = this.add.container(500, 420, [
+        panel(this, 146, 32, 0xffd793, 0xb88758, 5),
+        label(this, 0, 0, 'Bus detour →', 17, palette.navy, true),
+      ]);
+      this.roomLayer.add(sign);
+      return sign;
+    }
+    if (scenario.disruption === 'hall-spill' && !this.run.setupComplete('hall-spill')) {
+      const { x, y, w, h } = hallSpill;
+      const art = this.add.graphics();
+      art.fillStyle(0x518b95, 0.86).fillRoundedRect(x, y, w, h, 23);
+      art.lineStyle(2, 0xb4e2dc, 0.8).lineBetween(x + 29, y + 24, x + 65, y + 24)
+        .lineBetween(x + 63, y + 51, x + 103, y + 51);
+      art.fillStyle(0x518b95, 0.8).fillCircle(x + 19, y - 5, 4).fillCircle(x + w + 6, y + 40, 5);
+      this.roomLayer.add(art);
+      return art;
+    }
+  }
+
+  private eventAlert(key: string, title: string, detail: string): void {
+    if (this.eventAlerts.has(key)) return;
+    this.eventAlerts.add(key);
+    this.notice.show(title, detail);
+  }
+
+  private noticeDirectorEvent(current?: RoomTarget): void {
+    const scenario = this.run.director.scenario;
+    const gear = movedGear(scenario);
+    if (this.room === 'bedroom' && gear && !this.run.has(gear.item) && this.eventArt
+      && Math.hypot(this.character.x - this.eventArt.x, this.character.y - this.eventArt.y) < 128) {
+      this.eventAlert('gear', 'A note on the furniture', `${essentialItems[gear.item]} is in the ${house[gear.room].name.toLowerCase()}.`);
+    }
+    if (this.room === 'entrance' && scenario.disruption === 'hall-spill' && !this.run.setupComplete('hall-spill')) {
+      this.eventAlert('spill', 'Hallway spill', 'Wipe it up or take the dry way around.');
+    }
+    if (this.room === 'entrance' && scenario.disruption === 'moved-stop'
+      && current?.target.kind === 'door' && current.target.door.to === 'outside') {
+      this.eventAlert('stop', 'Bus stop moved', 'Follow the roadwork detour. Same departure.');
+    }
+    if (this.room === 'kitchen' && this.run.activityBlocker('breakfast')) {
+      this.eventAlert('toaster', 'Toast is jammed', 'Free it to make breakfast.');
+    }
+    if (this.room === 'bathroom' && this.run.activityBlocker('brush')) {
+      this.eventAlert('laundry', 'Laundry by the sink', 'Move the basket to brush your teeth.');
     }
   }
 
@@ -367,7 +439,7 @@ export class MorningScene extends Phaser.Scene {
     for (const { target, prop, cue, loneShoe } of this.roomTargets) {
       const visible = this.available(target);
       cue.setVisible(visible);
-      const station = target.kind === 'activity' && (target.id === 'breakfast' || target.id === 'brush');
+      const station = target.kind === 'activity' && (target.id === 'brush' || target.id === 'breakfast' && !this.run.activityBlocker('breakfast'));
       prop?.setVisible(visible || station);
       loneShoe?.setVisible(!this.run.setupComplete('spareShoe'));
     }
@@ -413,9 +485,13 @@ export class MorningScene extends Phaser.Scene {
         this.run.complete(target.id);
         playSound('task');
         this.notice.show(target.done, target.id === 'phone' && this.run.prepared('phone') ? 'Departure reminder enabled' : undefined);
+        if (target.id === 'phone' && this.run.prepared('phone') && this.run.director.scenario.disruption === 'moved-stop') {
+          this.eventAlert('stop', 'Phone alert · bus stop moved', 'Roadwork detour. The ride still leaves at 8:00.');
+        }
         break;
       case 'setup':
         this.run.completeSetup(target.id);
+        if (target.id === 'hall-spill') this.eventArt?.setVisible(false);
         playSound('task');
         this.notice.show(target.done, target.id === 'spareShoe' ? 'Your pair is ready at the entrance' : undefined);
         break;
@@ -425,6 +501,7 @@ export class MorningScene extends Phaser.Scene {
       case 'door': {
         const destination = target.door.to;
         if (destination === 'outside') {
+          this.run.startStreet();
           playSound('door');
           this.scene.start(SprintScene.KEY, { run: this.run, lastTick: this.lastTick });
           return;
@@ -451,16 +528,19 @@ export class MorningScene extends Phaser.Scene {
   }
 
   private refreshObjective(): void {
+    const scenario = this.run.director.scenario;
     const tasks = taskOrder.filter(item => !this.run.itemReady(item)).map(item => {
       const setup = this.run.blockingSetup(item);
-      const room: RoomId = setup === 'spareShoe' ? 'bathroom' : item === 'shoes' ? 'entrance' : 'bedroom';
+      let room: RoomId = setup === 'spareShoe' ? 'bathroom' : item === 'shoes' ? 'entrance' : 'bedroom';
+      const gear = movedGear(scenario);
+      if (gear?.item === item && !this.run.has(item)) room = gear.room;
       return { item, setup, room };
     });
     const task = tasks.find(task => task.room === this.room) ?? tasks[0];
     const item = task?.item;
     const destination = task?.room ?? 'entrance';
     const packing = item === 'notebook' && this.run.canPackNotebook();
-    const pickup = house[destination].spots.find(spot => task?.setup ? spot.kind === 'setup' && spot.id === task.setup
+    const pickup = scenarioSpots(destination, scenario).find(spot => task?.setup ? spot.kind === 'setup' && spot.id === task.setup
       : spot.kind === 'item' && spot.id === item);
     const step = packing ? 'Pack the notebook' : pickup?.prompt ?? 'Head out the front door';
     this.nextStep.setText(destination === this.room ? step : `${house[destination].name} · ${step}`);
@@ -498,6 +578,7 @@ export class MorningScene extends Phaser.Scene {
     this.roomName.setAlpha(this.portrait && this.notice.view.visible ? 0 : 1);
 
     const current = this.nearbyTarget();
+    this.noticeDirectorEvent(current);
     for (const view of this.roomTargets) {
       const active = view === current || view === this.priority;
       view.cue.setAlpha(active ? 1 : view.target.kind === 'activity' ? 0.34 : 0.66).setScale(active ? 1.12 : 1);

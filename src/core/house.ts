@@ -1,6 +1,7 @@
 ﻿import type { Activity, EssentialItem } from './run';
 
 import type { SetupTask } from './run';
+import type { Scenario } from './scenario.ts';
 
 export type RoomId = 'bedroom' | 'bathroom' | 'kitchen' | 'entrance';
 export type Point = { x: number; y: number };
@@ -128,6 +129,49 @@ export const house: Record<RoomId, Room> = {
 };
 
 export const preparedKeys: Pick<Spot, 'at' | 'prop'> = { at: point(538, 380), prop: point(549, 397) };
+export const hallSpill = { x: 426, y: 249, w: 124, h: 78 };
+
+export function inHallSpill(x: number, y: number): boolean {
+  return x >= hallSpill.x && x <= hallSpill.x + hallSpill.w && y >= hallSpill.y && y <= hallSpill.y + hallSpill.h;
+}
+
+export function movedGear(scenario: Scenario): { item: 'notebook' | 'idCard'; room: 'entrance' | 'kitchen' } | undefined {
+  if (scenario.placement === 'usual') return;
+  return {
+    item: scenario.placement.startsWith('notebook-') ? 'notebook' : 'idCard',
+    room: scenario.placement.endsWith('-kitchen') ? 'kitchen' : 'entrance',
+  };
+}
+
+const movedSlots = {
+  kitchen: { at: point(271, 236), prop: point(268, 170), surface: 'counter' },
+  entrance: { at: point(613, 286), prop: point(613, 234), surface: 'hall table' },
+};
+
+export function scenarioSpots(room: RoomId, scenario: Scenario): Spot[] {
+  const gear = movedGear(scenario);
+  let spots = [...house[room].spots];
+  if (gear) {
+    const { item, room: destination } = gear;
+    const moved = house.bedroom.spots.filter(spot => (spot.kind === 'item' && spot.id === item)
+      || (item === 'idCard' && spot.kind === 'setup' && spot.id === 'clothes'));
+    if (room === 'bedroom') spots = spots.filter(spot => !moved.includes(spot));
+    if (room === destination) {
+      const { at, prop, surface } = movedSlots[destination];
+      spots.push(...moved.map(spot => ({ ...spot, at, prop, prompt: spot.kind === 'setup' ? `Check the ${surface}` : spot.prompt })));
+    }
+  }
+  if (room === 'entrance' && scenario.disruption === 'hall-spill') {
+    spots.push({ kind: 'setup', id: 'hall-spill', at: point(398, 278), prop: point(421, 278), prompt: 'Wipe the hallway spill', done: 'Hallway wiped dry' });
+  }
+  if (room === 'bathroom' && scenario.disruption === 'laundry') {
+    spots.push({ kind: 'setup', id: 'laundry', at: point(340, 233), prop: point(347, 259), prompt: 'Move the laundry basket', done: 'Sink cleared' });
+  }
+  if (room === 'kitchen' && scenario.disruption === 'toaster-jam') {
+    spots.push({ kind: 'setup', id: 'toaster-jam', at: point(413, 367), prop: point(408, 290), prompt: 'Free the jammed toast', done: 'Toaster cleared' });
+  }
+  return spots;
+}
 
 const playerRadius = 12;
 

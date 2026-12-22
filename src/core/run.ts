@@ -1,4 +1,5 @@
 import type { Preparation, PrepTask } from './preparation';
+import { bundledScenario, validateScenario, type DirectedScenario } from './scenario.ts';
 
 export const morningConfig = {
   startMinute: 7 * 60 + 30,
@@ -17,6 +18,7 @@ export const morningConfig = {
 export interface MorningStart {
   preparation: Preparation;
   snoozes: number;
+  director?: DirectedScenario;
 }
 
 export function formatClock(minute: number): string {
@@ -45,7 +47,7 @@ export const essentialItems = {
 export type EssentialItem = keyof typeof essentialItems;
 export const requiredItems = Object.keys(essentialItems) as EssentialItem[];
 export type Activity = 'phone' | 'brush' | 'breakfast' | 'water' | 'keys';
-export type SetupTask = 'clothes' | 'spareShoe';
+export type SetupTask = 'clothes' | 'spareShoe' | 'laundry' | 'toaster-jam' | 'hall-spill';
 const itemSetup: Partial<Record<EssentialItem, SetupTask>> = { idCard: 'clothes', shoes: 'spareShoe' };
 export type Outcome = 'ready' | 'forgotten' | 'late';
 
@@ -57,6 +59,8 @@ export interface RunResult {
   activitiesCompleted: number;
   preparedCount: number;
   snoozes: number;
+  director: DirectedScenario;
+  directorRecap?: string;
 }
 
 export class Run {
@@ -64,14 +68,19 @@ export class Run {
   energy: number;
   outcome: Outcome | undefined;
   readonly snoozes: number;
+  readonly director: DirectedScenario;
   private readonly preparation: ReadonlySet<PrepTask>;
   private readonly items = new Set<EssentialItem>();
   private readonly activities = new Set<Activity>();
   private readonly setup = new Set<SetupTask>();
   private notebookPacked = false;
+  private crossedSpill = false;
+  private startedStreet = false;
 
-  constructor({ preparation, snoozes }: MorningStart = { preparation: [], snoozes: 0 }) {
+  constructor({ preparation, snoozes, director }: MorningStart = { preparation: [], snoozes: 0 }) {
     this.preparation = new Set(preparation);
+    const scenario = validateScenario(director?.scenario, preparation);
+    this.director = scenario && director ? { scenario, source: director.source } : { scenario: bundledScenario, source: 'bundled' };
     this.snoozes = Math.max(0, Math.min(morningConfig.maxSnoozes, Math.trunc(snoozes)));
     this.remainingMs = morningDuration(this.snoozes);
     this.energy = startingEnergy(this.snoozes);
@@ -94,6 +103,37 @@ export class Run {
 
   completeSetup(task: SetupTask): void {
     if (!this.outcome) this.setup.add(task);
+  }
+
+  crossSpill(): void {
+    this.crossedSpill = true;
+  }
+
+  startStreet(): void {
+    this.startedStreet = true;
+  }
+
+  private directorRecap(): string | undefined {
+    const { disruption, placement } = this.director.scenario;
+    switch (disruption) {
+      case 'hall-spill':
+        if (this.setupComplete(disruption)) return 'Wiped the hallway spill';
+        if (this.crossedSpill) return 'Crossed the hallway spill';
+        return this.startedStreet ? 'Took the dry route' : 'Hallway spill';
+      case 'moved-stop':
+        return this.outcome === 'ready' ? 'Caught the bus at the new stop' : this.startedStreet ? 'Took the roadwork detour' : 'Bus stop moved';
+      case 'laundry':
+        return this.setupComplete(disruption) ? 'Cleared the bathroom sink' : 'Laundry blocked the sink';
+      case 'toaster-jam':
+        return this.setupComplete(disruption) ? 'Cleared the jammed toaster' : 'The toaster jammed';
+      default: {
+        if (placement === 'usual') return;
+        const notebook = placement.startsWith('notebook-');
+        const item = notebook ? 'Notebook' : 'College ID';
+        const location = placement.endsWith('-kitchen') ? 'the kitchen' : 'the hall';
+        return this.has(notebook ? 'notebook' : 'idCard') ? `Found the ${item.toLowerCase()} in ${location}` : `${item} moved to ${location}`;
+      }
+    }
   }
 
   consumeEnergy(elapsedMs: number): void {
@@ -136,7 +176,13 @@ export class Run {
   }
 
   complete(activity: Activity): void {
-    if (!this.outcome) this.activities.add(activity);
+    if (!this.outcome && !this.activityBlocker(activity)) this.activities.add(activity);
+  }
+
+  activityBlocker(activity: Activity): SetupTask | undefined {
+    const event = this.director.scenario.disruption;
+    if (event === 'laundry' && activity === 'brush' && !this.setupComplete(event)) return event;
+    if (event === 'toaster-jam' && activity === 'breakfast' && !this.setupComplete(event)) return event;
   }
 
   arrive(): void {
@@ -153,6 +199,8 @@ export class Run {
       activitiesCompleted: this.activities.size,
       preparedCount: this.preparation.size,
       snoozes: this.snoozes,
+      director: this.director,
+      directorRecap: this.directorRecap(),
     };
   }
 }

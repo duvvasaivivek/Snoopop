@@ -101,7 +101,7 @@ export class ResultsScene extends Phaser.Scene {
     super('results');
   }
 
-  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes }: RunResult): void {
+  create({ outcome, remainingMs, missing, looseNotebook, activitiesCompleted, preparedCount, snoozes, director, directorRecap }: RunResult): void {
     const success = outcome === 'ready';
     playSound(success ? 'win' : 'miss');
     const badge = sceneBadge(this, success);
@@ -116,7 +116,11 @@ export class ResultsScene extends Phaser.Scene {
     };
     const detail = label(this, 0, 0, details[outcome], 18, palette.muted).setWordWrapWidth(440).setAlign('center');
     const extras = label(this, 0, 0, `Prep ${preparedCount}  ·  Snoozes ${snoozes}  ·  Extras ${activitiesCompleted}`, 16, palette.muted);
-    const retry = button(this, 0, 0, 144, 'Retry', () => this.scene.start('night'));
+    const sources = { live: 'Live AI scenario', cached: 'Saved AI scenario', procedural: 'Local scenario', bundled: 'Bundled scenario' };
+    const source = label(this, 0, 0, [sources[director.source], directorRecap].filter(Boolean).join('  ·  '), 14, palette.muted);
+    const retryRound = () => this.scene.start('night', { retry: director });
+    const retry = button(this, 0, 0, 144, 'Retry', retryRound);
+    const next = button(this, 0, 0, 144, 'Next Morning', () => this.scene.start('night'), 'secondary');
     const menu = button(this, 0, 0, 144, 'Main Menu', () => this.scene.start('menu'), 'secondary');
     fitLayout(this, (width, height) => {
       const x = width / 2;
@@ -126,10 +130,12 @@ export class ResultsScene extends Phaser.Scene {
       title.setPosition(x, y + 45);
       detail.setPosition(x, y + 94);
       extras.setPosition(x, y + 129);
-      retry.setPosition(x - 80, y + 174);
-      menu.setPosition(x + 80, y + 174);
+      source.setPosition(x, y + 152);
+      retry.setPosition(x - 156, y + 193);
+      next.setPosition(x, y + 193);
+      menu.setPosition(x + 156, y + 193);
     });
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('night'));
+    this.input.keyboard?.once('keydown-ENTER', retryRound);
     this.input.keyboard?.once('keydown-ESC', () => this.scene.start('menu'));
   }
 }

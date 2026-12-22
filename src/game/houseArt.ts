@@ -301,6 +301,21 @@ export function propArt(scene: Phaser.Scene, x: number, y: number, prop: Essenti
       outlined(art, -17, -12, 35, 15, 0xbf8170, 4);
       art.lineStyle(2, 0xf1ba9b).lineBetween(-10, -7, 10, -7);
       break;
+    case 'hall-spill':
+      outlined(art, -14, -10, 28, 20, 0x95bab0, 4);
+      art.lineStyle(2, 0xe0ebe0).lineBetween(-8, -3, 7, -3).lineBetween(-8, 3, 4, 3);
+      break;
+    case 'laundry':
+      outlined(art, -23, -11, 46, 28, 0xae805f, 5);
+      art.fillStyle(0xa8b8aa).fillEllipse(-8, -13, 23, 12).fillEllipse(10, -13, 21, 10);
+      art.lineStyle(2, 0xe7c39a).lineBetween(-15, 1, 15, 1).lineBetween(-15, 8, 15, 8);
+      break;
+    case 'toaster-jam':
+      outlined(art, -25, -13, 50, 26, 0xbf7357, 8);
+      outlined(art, -10, -24, 21, 18, 0x744630, 4);
+      art.fillStyle(0xd79d64).fillRoundedRect(-6, -20, 13, 10, 2);
+      art.lineStyle(2, 0xf3be84).lineBetween(-18, -18, -23, -25).lineBetween(19, -18, 24, -25);
+      break;
     case 'phone':
       outlined(art, -10, -16, 20, 32, 0x4c5b6c, 5);
       art.fillStyle(0x84aca9).fillRoundedRect(-7, -11, 14, 19, 2);

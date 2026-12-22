@@ -3,6 +3,8 @@ import { NightPrep, prepDurationMs, prepOrder, prepTasks, type Preparation, type
 import { formatClock, morningConfig, morningDuration, startingEnergy, wakeMinute, type MorningStart } from '../core/run';
 import { playSound } from './audio';
 import { phaseBriefing } from './briefing';
+import { directMorning } from './director';
+import { replayScenario, type DirectedScenario } from '../core/scenario.ts';
 import { propArt } from './houseArt';
 import { eventNotice } from './notice';
 import { bedroomVignette } from './screens';
@@ -49,12 +51,14 @@ export class NightScene extends Phaser.Scene {
   private paused = false;
   private away = false;
   private ending = false;
+  private retry?: DirectedScenario;
 
   constructor() {
     super('night');
   }
 
-  create(): void {
+  create({ retry }: { retry?: DirectedScenario } = {}): void {
+    this.retry = retry;
     this.prep = new NightPrep();
     this.ending = false;
     this.paused = false;
@@ -140,7 +144,7 @@ export class NightScene extends Phaser.Scene {
   }
 
   update(): void {
-    if (this.briefing.open) return;
+    if (this.briefing.open || this.ending) return;
     this.tick();
     this.refresh();
     if (this.prep.remainingMs === 0 && !this.away && !this.paused) this.sleep();
@@ -187,7 +191,16 @@ export class NightScene extends Phaser.Scene {
     if (this.briefing.open || this.paused || this.away || this.ending) return;
     this.ending = true;
     playSound('sleep');
-    this.scene.start('alarm', { preparation: this.prep.finish() });
+    const prep = this.prep;
+    const preparation = prep.finish();
+    if (this.retry) {
+      this.scene.start('alarm', { preparation, director: replayScenario(this.retry, preparation) });
+      return;
+    }
+    this.notice.show('Turning in for the night', 'Getting the morning ready…', true);
+    void directMorning(preparation).then(director => {
+      if (this.scene.isActive() && this.prep === prep) this.scene.start('alarm', { preparation, director });
+    });
   }
 }
 
@@ -198,7 +211,7 @@ export class AlarmScene extends Phaser.Scene {
     super('alarm');
   }
 
-  create({ preparation = [] }: { preparation?: Preparation } = {}): void {
+  create({ preparation = [], director }: { preparation?: Preparation; director?: DirectedScenario } = {}): void {
     const art = bedroomVignette(this, 'dawn');
     const title = label(this, 0, 0, 'The Alarm', 32, palette.cream, true);
     const clock = label(this, 0, 0, '', 53, palette.amber, true);
@@ -217,7 +230,7 @@ export class AlarmScene extends Phaser.Scene {
       waking = true;
       alarm.remove();
       playSound('wake');
-      const start: MorningStart = { preparation, snoozes: count };
+      const start: MorningStart = { preparation, snoozes: count, director };
       this.scene.start('morning', start);
     };
     const snooze = () => {
